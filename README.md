@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/grok-icon.svg" alt="Grok" width="72" height="72" />
+</p>
+
 # grok-edge-mcp-bridge
 
 Open-source Microsoft Edge (Chromium) Manifest V3 extension paired with a local Streamable HTTP MCP bridge. AI assistants can observe or drive **only the tabs you explicitly attach**, inside your real signed-in Edge profile.

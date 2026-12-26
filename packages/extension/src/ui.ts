@@ -184,7 +184,14 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
     const snapshot = await send({ type: "get_snapshot" });
     if (!built) {
       const header = el("header", "header");
-      header.append(el("h1", "", "Grok Edge MCP"), el("p", "muted", "Attach only the tabs an assistant may see."));
+      const brand = el("div", "brand");
+      const logo = el("img", "brand-icon");
+      logo.src = "icons/grok-icon.svg";
+      logo.alt = "Grok";
+      logo.width = 32;
+      logo.height = 32;
+      brand.append(logo, el("h1", "", "Grok Edge MCP"));
+      header.append(brand, el("p", "muted", "Attach only the tabs an assistant may see."));
       const status = el("section", "card");
       status.append(statusLine, errorLine, pairingForm);
       root.replaceChildren(header, status, guards, kill, tabs, audit);

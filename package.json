@@ -15,7 +15,8 @@
     "packages/extension"
   ],
   "scripts": {
-    "build": "yarn workspaces foreach -A --topological-dev run build",
+    "generate:icons": "node scripts/generate-icons.mjs",
+    "build": "yarn generate:icons && yarn workspaces foreach -A --topological-dev run build",
     "lint": "eslint .",
     "typecheck": "yarn workspace @grok-edge-mcp/shared run build && yarn workspaces foreach -A --topological-dev run typecheck",
     "test": "vitest run",
@@ -29,6 +30,7 @@
     "@types/ws": "^8.18.1",
     "eslint": "^9.39.2",
     "happy-dom": "15.11.7",
+    "sharp": "^0.35.6",
     "typescript": "5.9.3",
     "typescript-eslint": "8.50.0",
     "vitest": "3.2.4"
