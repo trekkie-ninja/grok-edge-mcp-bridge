@@ -15,9 +15,9 @@ export type BotCursorAction =
 
 export interface BotCursorShowOptions {
   label: BotCursorAction | string;
-  ref?: string;
-  selector?: string;
-  click?: boolean;
+  ref?: string | null;
+  selector?: string | null;
+  click?: boolean | null;
 }
 
 export interface CursorPoint {
@@ -71,7 +71,7 @@ export function pageLevelPoint(view: Window = window): CursorPoint {
   };
 }
 
-function resolveCursorTarget(ref?: string, selector?: string): Element | null {
+function resolveCursorTarget(ref?: string | null, selector?: string | null): Element | null {
   if (ref) {
     const byRef = document.querySelector(`[data-grok-mcp-ref="${CSS.escape(ref)}"]`);
     if (byRef) {

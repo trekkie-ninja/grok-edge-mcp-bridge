@@ -11,6 +11,7 @@ import {
   type GuardrailState,
 } from "@grok-edge-mcp/shared";
 import { nextBackoffMs } from "./reconnect.js";
+import { executeTabScript, optionalScriptString } from "./script-args.js";
 import type { ExtensionState, TabOverride, UiRequest, UiSnapshot, UiTab } from "./types.js";
 
 const DEFAULT_WS_URL = `ws://127.0.0.1:${WS_DEFAULT_PORT}`;
@@ -170,7 +171,7 @@ function actionLabelForTool(tool: string): string {
 async function showTabCursor(
   tabId: number,
   tool: string,
-  target?: { ref?: string; selector?: string; click?: boolean },
+  target?: { ref?: string | null; selector?: string | null; click?: boolean },
 ): Promise<void> {
   if (!state.showBotCursor) {
     return;
@@ -178,15 +179,20 @@ async function showTabCursor(
   try {
     await executeInTab(
       tabId,
-      (label: string, ref?: string, selector?: string, click?: boolean) => {
+      (label: string, ref: string | null, selector: string | null, click: boolean) => {
         const api = (globalThis as unknown as {
           grokEdgeMcp?: {
-            showBotCursor?: (options: { label: string; ref?: string; selector?: string; click?: boolean }) => Promise<unknown>;
+            showBotCursor?: (options: {
+              label: string;
+              ref?: string | null;
+              selector?: string | null;
+              click?: boolean | null;
+            }) => Promise<unknown>;
           };
         }).grokEdgeMcp;
         return api?.showBotCursor?.({ label, ref, selector, click }) ?? Promise.resolve();
       },
-      [actionLabelForTool(tool), target?.ref ?? "", target?.selector ?? "", Boolean(target?.click)],
+      [actionLabelForTool(tool), optionalScriptString(target?.ref), optionalScriptString(target?.selector), Boolean(target?.click)],
     );
   } catch {
     // Overlay is best-effort and must never block the underlying tool.
@@ -242,16 +248,15 @@ function assertAttached(tabId: number): void {
   }
 }
 
-async function executeInTab<T>(tabId: number, func: (...args: never[]) => T, args: unknown[] = []): Promise<T> {
-  const [result] = await chrome.scripting.executeScript({
-    target: { tabId },
-    func: func as (...args: unknown[]) => T,
-    args,
-  });
-  return result?.result as T;
+async function executeInTab<T>(
+  tabId: number,
+  func: (...args: never[]) => T | Promise<T>,
+  args: unknown[] = [],
+): Promise<T> {
+  return executeTabScript(tabId, func, args);
 }
 
-async function runTool(tool: string, args: Record<string, unknown>): Promise<unknown> {
+export async function runTool(tool: string, args: Record<string, unknown>): Promise<unknown> {
   if (tool === "list_attached_tabs") {
     return { tabs: await currentAttachedTabs() };
   }
@@ -268,8 +273,8 @@ async function runTool(tool: string, args: Record<string, unknown>): Promise<unk
 
   const tab = await chrome.tabs.get(tabId);
   const cursorTarget = {
-    ref: typeof args.ref === "string" ? args.ref : undefined,
-    selector: typeof args.selector === "string" ? args.selector : undefined,
+    ref: optionalScriptString(args.ref),
+    selector: optionalScriptString(args.selector),
     click: tool === "click",
   };
   if (tool !== "describe_click_target" && tool !== "get_tab_info" && tool !== "focus_tab") {
@@ -278,14 +283,14 @@ async function runTool(tool: string, args: Record<string, unknown>): Promise<unk
 
   switch (tool) {
     case "describe_click_target": {
-      const ref = typeof args.ref === "string" ? args.ref : undefined;
-      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      const ref = optionalScriptString(args.ref);
+      const selector = optionalScriptString(args.selector);
       return executeInTab(
         tabId,
-        (innerRef?: string, innerSelector?: string) => {
+        (innerRef: string | null, innerSelector: string | null) => {
           const api = (globalThis as unknown as {
             grokEdgeMcp?: {
-              resolveTarget: (ref?: string, selector?: string) => Element;
+              resolveTarget: (ref?: string | null, selector?: string | null) => Element;
               describeClickTarget: (element: Element) => unknown;
             };
           }).grokEdgeMcp;
@@ -343,14 +348,14 @@ async function runTool(tool: string, args: Record<string, unknown>): Promise<unk
       return { tabId, url };
     }
     case "click": {
-      const ref = typeof args.ref === "string" ? args.ref : undefined;
-      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      const ref = optionalScriptString(args.ref);
+      const selector = optionalScriptString(args.selector);
       const target = await executeInTab(
         tabId,
-        (innerRef?: string, innerSelector?: string) => {
+        (innerRef: string | null, innerSelector: string | null) => {
           const api = (globalThis as unknown as {
             grokEdgeMcp?: {
-              resolveTarget: (ref?: string, selector?: string) => Element;
+              resolveTarget: (ref?: string | null, selector?: string | null) => Element;
               describeClickTarget: (element: Element) => {
                 tagName: string;
                 type: string;
@@ -373,9 +378,12 @@ async function runTool(tool: string, args: Record<string, unknown>): Promise<unk
       }
       await executeInTab(
         tabId,
-        (innerRef?: string, innerSelector?: string) => {
+        (innerRef: string | null, innerSelector: string | null) => {
           const api = (globalThis as unknown as {
-            grokEdgeMcp?: { resolveTarget: (ref?: string, selector?: string) => Element; clickElement: (element: Element) => void };
+            grokEdgeMcp?: {
+              resolveTarget: (ref?: string | null, selector?: string | null) => Element;
+              clickElement: (element: Element) => void;
+            };
           }).grokEdgeMcp;
           if (!api) {
             throw new Error("Page helpers are not injected.");
@@ -387,16 +395,16 @@ async function runTool(tool: string, args: Record<string, unknown>): Promise<unk
       return { clicked: true, tabId };
     }
     case "type_text": {
-      const ref = typeof args.ref === "string" ? args.ref : undefined;
-      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      const ref = optionalScriptString(args.ref);
+      const selector = optionalScriptString(args.selector);
       const text = String(args.text ?? "");
-      const clear = Boolean(args.clear);
+      const clear = Boolean(args.clear ?? false);
       await executeInTab(
         tabId,
-        (innerRef: string | undefined, innerSelector: string | undefined, innerText: string, innerClear: boolean) => {
+        (innerRef: string | null, innerSelector: string | null, innerText: string, innerClear: boolean) => {
           const api = (globalThis as unknown as {
             grokEdgeMcp?: {
-              resolveTarget: (ref?: string, selector?: string) => Element;
+              resolveTarget: (ref?: string | null, selector?: string | null) => Element;
               typeIntoElement: (element: Element, text: string, clear: boolean) => void;
             };
           }).grokEdgeMcp;
@@ -410,15 +418,15 @@ async function runTool(tool: string, args: Record<string, unknown>): Promise<unk
       return { typed: true, tabId };
     }
     case "select_option": {
-      const ref = typeof args.ref === "string" ? args.ref : undefined;
-      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      const ref = optionalScriptString(args.ref);
+      const selector = optionalScriptString(args.selector);
       const value = String(args.value ?? "");
       await executeInTab(
         tabId,
-        (innerRef: string | undefined, innerSelector: string | undefined, innerValue: string) => {
+        (innerRef: string | null, innerSelector: string | null, innerValue: string) => {
           const api = (globalThis as unknown as {
             grokEdgeMcp?: {
-              resolveTarget: (ref?: string, selector?: string) => Element;
+              resolveTarget: (ref?: string | null, selector?: string | null) => Element;
               selectOption: (element: Element, value: string) => void;
             };
           }).grokEdgeMcp;
@@ -433,8 +441,8 @@ async function runTool(tool: string, args: Record<string, unknown>): Promise<unk
     }
     case "press_key": {
       const key = String(args.key ?? "");
-      const ref = typeof args.ref === "string" ? args.ref : undefined;
-      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      const ref = optionalScriptString(args.ref);
+      const selector = optionalScriptString(args.selector);
       const activeInForm = await executeInTab(tabId, () => {
         const active = document.activeElement;
         return Boolean(active && active.closest("form"));
@@ -445,10 +453,10 @@ async function runTool(tool: string, args: Record<string, unknown>): Promise<unk
       }
       await executeInTab(
         tabId,
-        (innerKey: string, innerRef?: string, innerSelector?: string) => {
+        (innerKey: string, innerRef: string | null, innerSelector: string | null) => {
           const api = (globalThis as unknown as {
             grokEdgeMcp?: {
-              resolveTarget: (ref?: string, selector?: string) => Element;
+              resolveTarget: (ref?: string | null, selector?: string | null) => Element;
               pressKey: (element: Element | null, key: string) => void;
             };
           }).grokEdgeMcp;
@@ -465,19 +473,19 @@ async function runTool(tool: string, args: Record<string, unknown>): Promise<unk
     case "scroll": {
       const direction = (args.direction as "up" | "down" | "left" | "right" | undefined) ?? "down";
       const amount = typeof args.amount === "number" ? args.amount : 600;
-      const ref = typeof args.ref === "string" ? args.ref : undefined;
-      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      const ref = optionalScriptString(args.ref);
+      const selector = optionalScriptString(args.selector);
       await executeInTab(
         tabId,
         (
           innerDirection: "up" | "down" | "left" | "right",
           innerAmount: number,
-          innerRef?: string,
-          innerSelector?: string,
+          innerRef: string | null,
+          innerSelector: string | null,
         ) => {
           const api = (globalThis as unknown as {
             grokEdgeMcp?: {
-              resolveTarget: (ref?: string, selector?: string) => Element;
+              resolveTarget: (ref?: string | null, selector?: string | null) => Element;
               scrollPage: (options: {
                 direction?: "up" | "down" | "left" | "right";
                 amount?: number;
@@ -501,20 +509,22 @@ async function runTool(tool: string, args: Record<string, unknown>): Promise<unk
       while (Date.now() - started < timeoutMs) {
         const found = await executeInTab(
           tabId,
-          (text?: string, selector?: string, ref?: string) => {
+          (text: string | null, selector: string | null, ref: string | null) => {
             const api = (globalThis as unknown as {
-              grokEdgeMcp?: { pageHasWaitTarget: (options: { text?: string; selector?: string; ref?: string }) => boolean };
+              grokEdgeMcp?: {
+                pageHasWaitTarget: (options: {
+                  text?: string | null;
+                  selector?: string | null;
+                  ref?: string | null;
+                }) => boolean;
+              };
             }).grokEdgeMcp;
             if (!api) {
               throw new Error("Page helpers are not injected.");
             }
             return api.pageHasWaitTarget({ text, selector, ref });
           },
-          [
-            typeof args.text === "string" ? args.text : undefined,
-            typeof args.selector === "string" ? args.selector : undefined,
-            typeof args.ref === "string" ? args.ref : undefined,
-          ],
+          [optionalScriptString(args.text), optionalScriptString(args.selector), optionalScriptString(args.ref)],
         );
         if (found) {
           return { found: true, tabId };
@@ -721,6 +731,12 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
 });
+
+export function setAttachedTabsForTest(tabIds: number[], options?: { readOnly?: boolean; showBotCursor?: boolean }): void {
+  state.attachedTabIds = [...tabIds];
+  state.globalGuards = { readOnly: options?.readOnly ?? false, noSubmit: false };
+  state.showBotCursor = options?.showBotCursor ?? false;
+}
 
 void loadState().then(async () => {
   for (const tabId of state.attachedTabIds) {

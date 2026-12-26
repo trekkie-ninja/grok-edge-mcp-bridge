@@ -104,7 +104,7 @@ export function collectSnapshot(root: ParentNode = document): PageSnapshot {
   };
 }
 
-export function resolveTarget(ref?: string, selector?: string): Element {
+export function resolveTarget(ref?: string | null, selector?: string | null): Element {
   if (ref) {
     const byRef = document.querySelector(`[data-grok-mcp-ref="${CSS.escape(ref)}"]`);
     if (byRef) {
@@ -204,7 +204,11 @@ export function scrollPage(options: {
   window.scrollBy(dx, dy);
 }
 
-export function pageHasWaitTarget(options: { text?: string; selector?: string; ref?: string }): boolean {
+export function pageHasWaitTarget(options: {
+  text?: string | null;
+  selector?: string | null;
+  ref?: string | null;
+}): boolean {
   if (options.ref && document.querySelector(`[data-grok-mcp-ref="${CSS.escape(options.ref)}"]`)) {
     return true;
   }

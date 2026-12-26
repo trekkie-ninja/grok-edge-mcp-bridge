@@ -1,0 +1,53 @@
+export function sanitizeScriptArgs<T>(value: T): T {
+  return sanitizeValue(value) as T;
+}
+
+function sanitizeValue(value: unknown): unknown {
+  if (value === undefined) {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeValue(entry));
+  }
+  if (value && typeof value === "object") {
+    const sanitized: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (entry !== undefined) {
+        sanitized[key] = sanitizeValue(entry);
+      }
+    }
+    return sanitized;
+  }
+  return value;
+}
+
+export function scriptArgsContainUndefined(value: unknown): boolean {
+  if (value === undefined) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return value.some((entry) => scriptArgsContainUndefined(entry));
+  }
+  if (value && typeof value === "object") {
+    return Object.values(value).some((entry) => scriptArgsContainUndefined(entry));
+  }
+  return false;
+}
+
+export function optionalScriptString(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+export async function executeTabScript<T>(
+  tabId: number,
+  func: (...args: never[]) => T | Promise<T>,
+  args: unknown[] = [],
+): Promise<T> {
+  const sanitized = sanitizeScriptArgs(args);
+  const [result] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: func as (...args: unknown[]) => T,
+    args: sanitized,
+  });
+  return result?.result as T;
+}
