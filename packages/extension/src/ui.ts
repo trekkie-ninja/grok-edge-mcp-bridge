@@ -1,6 +1,11 @@
 import type { UiRequest, UiSnapshot } from "./types.js";
 
-async function send(request: UiRequest): Promise<UiSnapshot> {
+export interface MountUiOptions {
+  pollMs?: number;
+  send?: (request: UiRequest) => Promise<UiSnapshot>;
+}
+
+async function defaultSend(request: UiRequest): Promise<UiSnapshot> {
   return chrome.runtime.sendMessage(request) as Promise<UiSnapshot>;
 }
 
@@ -15,37 +20,82 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return node;
 }
 
-export function mountUi(root: HTMLElement): void {
-  const render = async () => {
-    const snapshot = await send({ type: "get_snapshot" });
-    root.replaceChildren();
+export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => void {
+  const send = options.send ?? defaultSend;
+  const pollMs = options.pollMs ?? 2000;
 
-    const header = el("header", "header");
-    header.append(el("h1", "", "Grok Edge MCP"), el("p", "muted", "Attach only the tabs an assistant may see."));
-    root.append(header);
+  let draftToken: string | undefined;
+  let draftWsUrl: string | undefined;
+  let pairingDirty = false;
+  let built = false;
 
-    const status = el("section", "card");
-    status.append(
-      el("div", snapshot.state.connected ? "status ok" : "status bad", snapshot.state.connected ? "Bridge connected" : "Bridge disconnected"),
-    );
-    if (snapshot.state.lastError) {
-      status.append(el("p", "muted", snapshot.state.lastError));
+  const statusLine = el("div", "status bad", "Bridge disconnected");
+  const errorLine = el("p", "muted");
+  const token = el("input");
+  token.type = "password";
+  token.id = "pairing-token";
+  token.name = "token";
+  token.placeholder = "Extension bearer token";
+  token.autocomplete = "off";
+  token.spellcheck = false;
+
+  const wsUrl = el("input");
+  wsUrl.id = "pairing-ws-url";
+  wsUrl.name = "wsUrl";
+  wsUrl.autocomplete = "off";
+  wsUrl.spellcheck = false;
+
+  const save = el("button", "primary", "Save and connect");
+  save.type = "submit";
+  save.id = "pairing-save";
+
+  const pairingForm = el("form", "pairing-form");
+  pairingForm.append(token, wsUrl, save);
+
+  const guards = el("section", "card");
+  const kill = el("button", "danger", "Detach all (kill switch)");
+  kill.type = "button";
+  const tabs = el("section", "card");
+  const audit = el("section", "card");
+
+  const markPairingDirty = () => {
+    pairingDirty = true;
+    draftToken = token.value;
+    draftWsUrl = wsUrl.value;
+  };
+
+  token.addEventListener("input", markPairingDirty);
+  token.addEventListener("paste", () => {
+    queueMicrotask(markPairingDirty);
+  });
+  wsUrl.addEventListener("input", markPairingDirty);
+  wsUrl.addEventListener("paste", () => {
+    queueMicrotask(markPairingDirty);
+  });
+
+  const pairingHasFocus = () => document.activeElement === token || document.activeElement === wsUrl;
+
+  const syncPairingFields = (snapshot: UiSnapshot) => {
+    if (pairingDirty || pairingHasFocus()) {
+      if (draftToken !== undefined) {
+        token.value = draftToken;
+      }
+      if (draftWsUrl !== undefined) {
+        wsUrl.value = draftWsUrl;
+      }
+      return;
     }
-    const token = el("input");
-    token.type = "password";
-    token.placeholder = "Extension bearer token";
     token.value = snapshot.state.token;
-    const wsUrl = el("input");
     wsUrl.value = snapshot.state.wsUrl;
-    const save = el("button", "primary", "Save and connect");
-    save.addEventListener("click", () => {
-      void send({ type: "save_pairing", token: token.value, wsUrl: wsUrl.value }).then(render);
-    });
-    status.append(token, wsUrl, save);
-    root.append(status);
+  };
 
-    const guards = el("section", "card");
-    guards.append(el("h2", "", "Guardrails"));
+  const renderDynamic = (snapshot: UiSnapshot) => {
+    statusLine.className = snapshot.state.connected ? "status ok" : "status bad";
+    statusLine.textContent = snapshot.state.connected ? "Bridge connected" : "Bridge disconnected";
+    errorLine.textContent = snapshot.state.lastError;
+    errorLine.hidden = snapshot.state.lastError === "";
+
+    guards.replaceChildren(el("h2", "", "Guardrails"));
     const readOnly = el("label", "row");
     const readOnlyInput = el("input");
     readOnlyInput.type = "checkbox";
@@ -74,22 +124,15 @@ export function mountUi(root: HTMLElement): void {
       void send({ type: "set_page_indicator", enabled: indicatorInput.checked }).then(render);
     });
     guards.append(readOnly, noSubmit, indicator);
-    root.append(guards);
 
-    const kill = el("button", "danger", "Detach all (kill switch)");
-    kill.addEventListener("click", () => {
-      void send({ type: "detach_all" }).then(render);
-    });
-    root.append(kill);
-
-    const list = el("section", "card");
-    list.append(el("h2", "", "Tabs"));
+    tabs.replaceChildren(el("h2", "", "Tabs"));
     for (const tab of snapshot.tabs) {
       const row = el("div", "tab");
       row.append(el("strong", "", tab.title), el("div", "muted", tab.url));
       const actions = el("div", "actions");
       if (tab.attached) {
         const detach = el("button", "", "Detach");
+        detach.type = "button";
         detach.addEventListener("click", () => {
           void send({ type: "detach", tabId: tab.tabId }).then(render);
         });
@@ -116,18 +159,17 @@ export function mountUi(root: HTMLElement): void {
         actions.append(detach, tabReadOnly, tabNoSubmit);
       } else {
         const attach = el("button", "primary", "Attach");
+        attach.type = "button";
         attach.addEventListener("click", () => {
           void send({ type: "attach", tabId: tab.tabId }).then(render);
         });
         actions.append(attach);
       }
       row.append(actions);
-      list.append(row);
+      tabs.append(row);
     }
-    root.append(list);
 
-    const audit = el("section", "card");
-    audit.append(el("h2", "", "Recent bridge activity"));
+    audit.replaceChildren(el("h2", "", "Recent bridge activity"));
     if (snapshot.state.recentAudit.length === 0) {
       audit.append(el("p", "muted", "No MCP tool calls recorded yet."));
     } else {
@@ -136,11 +178,46 @@ export function mountUi(root: HTMLElement): void {
         audit.append(el("div", "muted", `${entry.timestamp} — ${line} — ${entry.reason}`));
       }
     }
-    root.append(audit);
   };
 
+  const render = async () => {
+    const snapshot = await send({ type: "get_snapshot" });
+    if (!built) {
+      const header = el("header", "header");
+      header.append(el("h1", "", "Grok Edge MCP"), el("p", "muted", "Attach only the tabs an assistant may see."));
+      const status = el("section", "card");
+      status.append(statusLine, errorLine, pairingForm);
+      root.replaceChildren(header, status, guards, kill, tabs, audit);
+      built = true;
+    }
+    syncPairingFields(snapshot);
+    renderDynamic(snapshot);
+  };
+
+  pairingForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const nextToken = token.value;
+    const nextWsUrl = wsUrl.value;
+    draftToken = nextToken;
+    draftWsUrl = nextWsUrl;
+    void send({ type: "save_pairing", token: nextToken, wsUrl: nextWsUrl }).then((snapshot) => {
+      pairingDirty = false;
+      draftToken = snapshot.state.token;
+      draftWsUrl = snapshot.state.wsUrl;
+      return render();
+    });
+  });
+
+  kill.addEventListener("click", () => {
+    void send({ type: "detach_all" }).then(render);
+  });
+
   void render();
-  setInterval(() => {
+  const timer = setInterval(() => {
     void render();
-  }, 2000);
+  }, pollMs);
+
+  return () => {
+    clearInterval(timer);
+  };
 }

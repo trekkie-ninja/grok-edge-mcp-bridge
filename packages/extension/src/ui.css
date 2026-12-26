@@ -49,6 +49,11 @@ h2 {
   font-size: 14px;
 }
 
+.pairing-form {
+  display: grid;
+  gap: 8px;
+}
+
 input[type="password"],
 input[type="text"],
 input:not([type]) {
