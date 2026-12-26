@@ -1,0 +1,35 @@
+# Security Policy
+
+## Supported versions
+
+Security fixes are applied to the latest `0.1.x` release line.
+
+## Security model
+
+`grok-edge-mcp-bridge` is a **local** control plane for a real Microsoft Edge profile. Treat the pairing tokens like passwords.
+
+- The extension WebSocket listens on `127.0.0.1` only.
+- The MCP Streamable HTTP endpoint binds to localhost or a Tailscale `100.64.0.0/10` address, never `0.0.0.0`.
+- Both channels require per-install bearer tokens generated with a CSPRNG on first run.
+- Config files are written with restrictive permissions (`0600` / `0700` on Unix).
+- Only tabs the user attaches in the extension are visible to MCP clients.
+- Read-only and no-submit guardrails are enforced in the bridge **and** the extension.
+- The project makes no telemetry or cloud-relay calls.
+
+## Reporting a vulnerability
+
+Please report security issues privately to the repository owner through GitHub Security Advisories on `trekkie-ninja/grok-edge-mcp-bridge`. Include:
+
+- A description of the issue and impact
+- Steps to reproduce
+- Affected version or commit
+
+Do not open a public issue for an unpatched vulnerability.
+
+## Operator checklist
+
+- Keep the MCP token off shared machines and chat logs.
+- Prefer Tailscale ACLs or localhost-only binds.
+- Leave read-only enabled unless you intend an assistant to click or type.
+- Use **Detach all** when a session is finished.
+- Review `audit.log` in the config directory after sensitive browsing.

@@ -1,0 +1,654 @@
+import {
+  evaluateClickGuardrails,
+  evaluateKeyGuardrails,
+  evaluateToolGuardrails,
+  originFromUrl,
+  resolveGuardrails,
+  WS_DEFAULT_PORT,
+  type AttachedTab,
+  type BridgeToExtensionMessage,
+  type ExtensionToBridgeMessage,
+  type GuardrailState,
+} from "@grok-edge-mcp/shared";
+import { nextBackoffMs } from "./reconnect.js";
+import type { ExtensionState, TabOverride, UiRequest, UiSnapshot, UiTab } from "./types.js";
+
+const DEFAULT_WS_URL = `ws://127.0.0.1:${WS_DEFAULT_PORT}`;
+const STORAGE_KEY = "grokEdgeMcpState";
+
+const defaultState = (): ExtensionState => ({
+  token: "",
+  wsUrl: DEFAULT_WS_URL,
+  connected: false,
+  lastError: "",
+  attachedTabIds: [],
+  globalGuards: { readOnly: true, noSubmit: true },
+  tabOverrides: {},
+  showPageIndicator: true,
+  recentAudit: [],
+});
+
+let state: ExtensionState = defaultState();
+let socket: WebSocket | undefined;
+let reconnectAttempt = 0;
+let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+let connecting = false;
+
+async function loadState(): Promise<void> {
+  const stored = await chrome.storage.local.get(STORAGE_KEY);
+  const value = stored[STORAGE_KEY] as ExtensionState | undefined;
+  state = { ...defaultState(), ...value, connected: false };
+}
+
+async function saveState(): Promise<void> {
+  const persist: ExtensionState = { ...state, connected: state.connected };
+  await chrome.storage.local.set({ [STORAGE_KEY]: persist });
+}
+
+function guardsForTab(tabId: number): GuardrailState {
+  return resolveGuardrails(state.globalGuards, state.tabOverrides[String(tabId)]);
+}
+
+async function currentAttachedTabs(): Promise<AttachedTab[]> {
+  const tabs: AttachedTab[] = [];
+  for (const tabId of state.attachedTabIds) {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (tab.id === undefined) {
+        continue;
+      }
+      const guards = guardsForTab(tab.id);
+      tabs.push({
+        tabId: tab.id,
+        windowId: tab.windowId,
+        title: tab.title ?? "",
+        url: tab.url ?? "",
+        origin: originFromUrl(tab.url ?? ""),
+        readOnly: guards.readOnly,
+        noSubmit: guards.noSubmit,
+        attachedAt: new Date().toISOString(),
+      });
+    } catch {
+      // Tab closed.
+    }
+  }
+  state.attachedTabIds = tabs.map((tab) => tab.tabId);
+  return tabs;
+}
+
+function send(message: ExtensionToBridgeMessage): void {
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(message));
+  }
+}
+
+async function publishTabs(): Promise<void> {
+  const tabs = await currentAttachedTabs();
+  send({ type: "tabs_updated", tabs, globalGuards: state.globalGuards });
+  await refreshBadges();
+  await saveState();
+}
+
+async function refreshBadges(): Promise<void> {
+  const all = await chrome.tabs.query({});
+  for (const tab of all) {
+    if (tab.id === undefined) {
+      continue;
+    }
+    const attached = state.attachedTabIds.includes(tab.id);
+    await chrome.action.setBadgeText({ tabId: tab.id, text: attached ? "ON" : "" });
+    await chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: attached ? "#0f766e" : "#64748b" });
+  }
+}
+
+async function injectHelpers(tabId: number): Promise<void> {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: ["content.js"],
+  });
+  if (state.showPageIndicator) {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        const existing = document.getElementById("grok-edge-mcp-indicator");
+        if (existing) {
+          return;
+        }
+        const banner = document.createElement("div");
+        banner.id = "grok-edge-mcp-indicator";
+        banner.textContent = "Grok Edge MCP attached";
+        banner.setAttribute(
+          "style",
+          "position:fixed;z-index:2147483647;right:12px;bottom:12px;background:#0f766e;color:#fff;font:12px/1.4 sans-serif;padding:6px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25);",
+        );
+        document.documentElement.appendChild(banner);
+      },
+    });
+  }
+}
+
+async function removeIndicator(tabId: number): Promise<void> {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        document.getElementById("grok-edge-mcp-indicator")?.remove();
+      },
+    });
+  } catch {
+    // Restricted pages cannot be scripted.
+  }
+}
+
+async function attachTab(tabId: number): Promise<void> {
+  if (!state.attachedTabIds.includes(tabId)) {
+    state.attachedTabIds.push(tabId);
+  }
+  try {
+    await injectHelpers(tabId);
+  } catch (error) {
+    state.attachedTabIds = state.attachedTabIds.filter((id) => id !== tabId);
+    throw error;
+  }
+  await publishTabs();
+}
+
+async function detachTab(tabId: number): Promise<void> {
+  state.attachedTabIds = state.attachedTabIds.filter((id) => id !== tabId);
+  delete state.tabOverrides[String(tabId)];
+  await removeIndicator(tabId);
+  await publishTabs();
+}
+
+async function detachAll(): Promise<void> {
+  const ids = [...state.attachedTabIds];
+  state.attachedTabIds = [];
+  state.tabOverrides = {};
+  for (const tabId of ids) {
+    await removeIndicator(tabId);
+  }
+  await publishTabs();
+}
+
+function assertAttached(tabId: number): void {
+  if (!state.attachedTabIds.includes(tabId)) {
+    throw new Error(`Tab ${tabId} is not attached.`);
+  }
+}
+
+async function executeInTab<T>(tabId: number, func: (...args: never[]) => T, args: unknown[] = []): Promise<T> {
+  const [result] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: func as (...args: unknown[]) => T,
+    args,
+  });
+  return result?.result as T;
+}
+
+async function runTool(tool: string, args: Record<string, unknown>): Promise<unknown> {
+  if (tool === "list_attached_tabs") {
+    return { tabs: await currentAttachedTabs() };
+  }
+
+  const tabId = Number(args.tabId);
+  assertAttached(tabId);
+  const guards = guardsForTab(tabId);
+  if (tool !== "describe_click_target") {
+    const decision = evaluateToolGuardrails(tool, guards);
+    if (!decision.allowed) {
+      throw new Error(decision.reason);
+    }
+  }
+
+  const tab = await chrome.tabs.get(tabId);
+
+  switch (tool) {
+    case "describe_click_target": {
+      const ref = typeof args.ref === "string" ? args.ref : undefined;
+      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      return executeInTab(
+        tabId,
+        (innerRef?: string, innerSelector?: string) => {
+          const api = (globalThis as unknown as {
+            grokEdgeMcp?: {
+              resolveTarget: (ref?: string, selector?: string) => Element;
+              describeClickTarget: (element: Element) => unknown;
+            };
+          }).grokEdgeMcp;
+          if (!api) {
+            throw new Error("Page helpers are not injected.");
+          }
+          return api.describeClickTarget(api.resolveTarget(innerRef, innerSelector));
+        },
+        [ref, selector],
+      );
+    }
+    case "get_tab_info":
+      return {
+        tabId,
+        title: tab.title ?? "",
+        url: tab.url ?? "",
+        origin: originFromUrl(tab.url ?? ""),
+        readOnly: guards.readOnly,
+        noSubmit: guards.noSubmit,
+      };
+    case "focus_tab":
+      await chrome.tabs.update(tabId, { active: true });
+      if (tab.windowId !== undefined) {
+        await chrome.windows.update(tab.windowId, { focused: true });
+      }
+      return { focused: true, tabId };
+    case "screenshot_tab": {
+      await chrome.tabs.update(tabId, { active: true });
+      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+      const data = dataUrl.replace(/^data:image\/png;base64,/, "");
+      return { data, mimeType: "image/png" };
+    }
+    case "get_page_snapshot":
+      return executeInTab(tabId, () => {
+        const api = (globalThis as unknown as { grokEdgeMcp?: { collectSnapshot: () => unknown } }).grokEdgeMcp;
+        if (!api) {
+          throw new Error("Page helpers are not injected.");
+        }
+        return api.collectSnapshot();
+      });
+    case "get_page_text":
+      return executeInTab(tabId, () => ({
+        title: document.title,
+        url: location.href,
+        text: (document.body?.innerText ?? "").slice(0, 50_000),
+      }));
+    case "get_console_errors":
+      return executeInTab(tabId, () => {
+        const api = (globalThis as unknown as { grokEdgeMcp?: { consoleErrors: unknown[] } }).grokEdgeMcp;
+        return { errors: api?.consoleErrors ?? [] };
+      });
+    case "navigate_tab": {
+      const url = String(args.url ?? "");
+      await chrome.tabs.update(tabId, { url });
+      return { tabId, url };
+    }
+    case "click": {
+      const ref = typeof args.ref === "string" ? args.ref : undefined;
+      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      const target = await executeInTab(
+        tabId,
+        (innerRef?: string, innerSelector?: string) => {
+          const api = (globalThis as unknown as {
+            grokEdgeMcp?: {
+              resolveTarget: (ref?: string, selector?: string) => Element;
+              describeClickTarget: (element: Element) => {
+                tagName: string;
+                type: string;
+                insideForm: boolean;
+                role: string;
+                text: string;
+              };
+            };
+          }).grokEdgeMcp;
+          if (!api) {
+            throw new Error("Page helpers are not injected.");
+          }
+          return api.describeClickTarget(api.resolveTarget(innerRef, innerSelector));
+        },
+        [ref, selector],
+      );
+      const clickDecision = evaluateClickGuardrails(guards, target);
+      if (!clickDecision.allowed) {
+        throw new Error(clickDecision.reason);
+      }
+      await executeInTab(
+        tabId,
+        (innerRef?: string, innerSelector?: string) => {
+          const api = (globalThis as unknown as {
+            grokEdgeMcp?: { resolveTarget: (ref?: string, selector?: string) => Element; clickElement: (element: Element) => void };
+          }).grokEdgeMcp;
+          if (!api) {
+            throw new Error("Page helpers are not injected.");
+          }
+          api.clickElement(api.resolveTarget(innerRef, innerSelector));
+        },
+        [ref, selector],
+      );
+      return { clicked: true, tabId };
+    }
+    case "type_text": {
+      const ref = typeof args.ref === "string" ? args.ref : undefined;
+      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      const text = String(args.text ?? "");
+      const clear = Boolean(args.clear);
+      await executeInTab(
+        tabId,
+        (innerRef: string | undefined, innerSelector: string | undefined, innerText: string, innerClear: boolean) => {
+          const api = (globalThis as unknown as {
+            grokEdgeMcp?: {
+              resolveTarget: (ref?: string, selector?: string) => Element;
+              typeIntoElement: (element: Element, text: string, clear: boolean) => void;
+            };
+          }).grokEdgeMcp;
+          if (!api) {
+            throw new Error("Page helpers are not injected.");
+          }
+          api.typeIntoElement(api.resolveTarget(innerRef, innerSelector), innerText, innerClear);
+        },
+        [ref, selector, text, clear],
+      );
+      return { typed: true, tabId };
+    }
+    case "select_option": {
+      const ref = typeof args.ref === "string" ? args.ref : undefined;
+      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      const value = String(args.value ?? "");
+      await executeInTab(
+        tabId,
+        (innerRef: string | undefined, innerSelector: string | undefined, innerValue: string) => {
+          const api = (globalThis as unknown as {
+            grokEdgeMcp?: {
+              resolveTarget: (ref?: string, selector?: string) => Element;
+              selectOption: (element: Element, value: string) => void;
+            };
+          }).grokEdgeMcp;
+          if (!api) {
+            throw new Error("Page helpers are not injected.");
+          }
+          api.selectOption(api.resolveTarget(innerRef, innerSelector), innerValue);
+        },
+        [ref, selector, value],
+      );
+      return { selected: true, tabId };
+    }
+    case "press_key": {
+      const key = String(args.key ?? "");
+      const ref = typeof args.ref === "string" ? args.ref : undefined;
+      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      const activeInForm = await executeInTab(tabId, () => {
+        const active = document.activeElement;
+        return Boolean(active && active.closest("form"));
+      });
+      const keyDecision = evaluateKeyGuardrails(guards, key, activeInForm);
+      if (!keyDecision.allowed) {
+        throw new Error(keyDecision.reason);
+      }
+      await executeInTab(
+        tabId,
+        (innerKey: string, innerRef?: string, innerSelector?: string) => {
+          const api = (globalThis as unknown as {
+            grokEdgeMcp?: {
+              resolveTarget: (ref?: string, selector?: string) => Element;
+              pressKey: (element: Element | null, key: string) => void;
+            };
+          }).grokEdgeMcp;
+          if (!api) {
+            throw new Error("Page helpers are not injected.");
+          }
+          const element = innerRef || innerSelector ? api.resolveTarget(innerRef, innerSelector) : null;
+          api.pressKey(element, innerKey);
+        },
+        [key, ref, selector],
+      );
+      return { pressed: key, tabId };
+    }
+    case "scroll": {
+      const direction = (args.direction as "up" | "down" | "left" | "right" | undefined) ?? "down";
+      const amount = typeof args.amount === "number" ? args.amount : 600;
+      const ref = typeof args.ref === "string" ? args.ref : undefined;
+      const selector = typeof args.selector === "string" ? args.selector : undefined;
+      await executeInTab(
+        tabId,
+        (
+          innerDirection: "up" | "down" | "left" | "right",
+          innerAmount: number,
+          innerRef?: string,
+          innerSelector?: string,
+        ) => {
+          const api = (globalThis as unknown as {
+            grokEdgeMcp?: {
+              resolveTarget: (ref?: string, selector?: string) => Element;
+              scrollPage: (options: {
+                direction?: "up" | "down" | "left" | "right";
+                amount?: number;
+                element?: Element | null;
+              }) => void;
+            };
+          }).grokEdgeMcp;
+          if (!api) {
+            throw new Error("Page helpers are not injected.");
+          }
+          const element = innerRef || innerSelector ? api.resolveTarget(innerRef, innerSelector) : null;
+          api.scrollPage({ direction: innerDirection, amount: innerAmount, element });
+        },
+        [direction, amount, ref, selector],
+      );
+      return { scrolled: true, tabId };
+    }
+    case "wait_for": {
+      const timeoutMs = typeof args.timeoutMs === "number" ? args.timeoutMs : 8_000;
+      const started = Date.now();
+      while (Date.now() - started < timeoutMs) {
+        const found = await executeInTab(
+          tabId,
+          (text?: string, selector?: string, ref?: string) => {
+            const api = (globalThis as unknown as {
+              grokEdgeMcp?: { pageHasWaitTarget: (options: { text?: string; selector?: string; ref?: string }) => boolean };
+            }).grokEdgeMcp;
+            if (!api) {
+              throw new Error("Page helpers are not injected.");
+            }
+            return api.pageHasWaitTarget({ text, selector, ref });
+          },
+          [
+            typeof args.text === "string" ? args.text : undefined,
+            typeof args.selector === "string" ? args.selector : undefined,
+            typeof args.ref === "string" ? args.ref : undefined,
+          ],
+        );
+        if (found) {
+          return { found: true, tabId };
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      throw new Error("wait_for timed out.");
+    }
+    default:
+      throw new Error(`Unsupported tool ${tool}`);
+  }
+}
+
+async function handleToolCall(id: string, tool: string, args: Record<string, unknown>): Promise<void> {
+  try {
+    const result = await runTool(tool, args);
+    send({ type: "tool_result", id, ok: true, result });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    send({ type: "tool_result", id, ok: false, error: message });
+  }
+}
+
+function scheduleReconnect(): void {
+  if (reconnectTimer) {
+    return;
+  }
+  const delay = nextBackoffMs(reconnectAttempt);
+  reconnectAttempt += 1;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = undefined;
+    void connect();
+  }, delay);
+}
+
+async function connect(): Promise<void> {
+  if (connecting) {
+    return;
+  }
+  if (!state.token) {
+    state.connected = false;
+    state.lastError = "Paste the extension token from `grok-edge-mcp-bridge token`.";
+    return;
+  }
+  connecting = true;
+  try {
+    socket?.close();
+    const url = new URL(state.wsUrl);
+    if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+      throw new Error("The extension only connects to a localhost bridge.");
+    }
+    url.searchParams.set("token", state.token);
+    const ws = new WebSocket(url);
+    socket = ws;
+    ws.addEventListener("open", () => {
+      state.connected = true;
+      state.lastError = "";
+      reconnectAttempt = 0;
+      send({ type: "hello", token: state.token, extensionVersion: "0.1.0" });
+      void publishTabs();
+    });
+    ws.addEventListener("message", (event) => {
+      const message = JSON.parse(String(event.data)) as BridgeToExtensionMessage;
+      if (message.type === "ping") {
+        send({ type: "pong" });
+      } else if (message.type === "request_tabs") {
+        void publishTabs();
+      } else if (message.type === "tool_call") {
+        void handleToolCall(message.id, message.tool, message.args);
+      } else if (message.type === "hello_error") {
+        state.lastError = message.reason;
+      } else if (message.type === "audit") {
+        state.recentAudit = message.entries;
+        void saveState();
+      }
+    });
+    ws.addEventListener("close", () => {
+      state.connected = false;
+      if (socket === ws) {
+        socket = undefined;
+      }
+      scheduleReconnect();
+    });
+    ws.addEventListener("error", () => {
+      state.lastError = "Unable to reach the local bridge on localhost.";
+    });
+  } catch (error) {
+    state.connected = false;
+    state.lastError = error instanceof Error ? error.message : String(error);
+    scheduleReconnect();
+  } finally {
+    connecting = false;
+  }
+}
+
+async function uiSnapshot(): Promise<UiSnapshot> {
+  const tabs = await chrome.tabs.query({});
+  const uiTabs: UiTab[] = [];
+  for (const tab of tabs) {
+    if (tab.id === undefined) {
+      continue;
+    }
+    const guards = guardsForTab(tab.id);
+    uiTabs.push({
+      tabId: tab.id,
+      windowId: tab.windowId,
+      title: tab.title ?? "(untitled)",
+      url: tab.url ?? "",
+      attached: state.attachedTabIds.includes(tab.id),
+      readOnly: guards.readOnly,
+      noSubmit: guards.noSubmit,
+    });
+  }
+  return {
+    state,
+    tabs: uiTabs,
+    attached: await currentAttachedTabs(),
+  };
+}
+
+async function handleUi(request: UiRequest): Promise<UiSnapshot> {
+  switch (request.type) {
+    case "get_snapshot":
+      break;
+    case "save_pairing":
+      state.token = request.token.trim();
+      state.wsUrl = request.wsUrl.trim() || DEFAULT_WS_URL;
+      await saveState();
+      await connect();
+      break;
+    case "attach":
+      await attachTab(request.tabId);
+      break;
+    case "detach":
+      await detachTab(request.tabId);
+      break;
+    case "detach_all":
+      await detachAll();
+      break;
+    case "set_global_guards":
+      state.globalGuards = { readOnly: request.readOnly, noSubmit: request.noSubmit };
+      await publishTabs();
+      break;
+    case "set_tab_override": {
+      const current = state.tabOverrides[String(request.tabId)] ?? {};
+      const next: TabOverride = { ...current };
+      if (request.readOnly !== undefined) {
+        next.readOnly = request.readOnly;
+      }
+      if (request.noSubmit !== undefined) {
+        next.noSubmit = request.noSubmit;
+      }
+      state.tabOverrides[String(request.tabId)] = next;
+      await publishTabs();
+      break;
+    }
+    case "set_page_indicator":
+      state.showPageIndicator = request.enabled;
+      await saveState();
+      break;
+    case "reconnect":
+      await connect();
+      break;
+  }
+  return uiSnapshot();
+}
+
+chrome.runtime.onMessage.addListener((message: UiRequest, _sender, sendResponse) => {
+  void handleUi(message).then(sendResponse);
+  return true;
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (state.attachedTabIds.includes(tabId)) {
+    void detachTab(tabId);
+  }
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (state.attachedTabIds.includes(tabId) && changeInfo.status === "complete") {
+    void injectHelpers(tabId).then(() => publishTabs());
+  }
+});
+
+chrome.alarms.create("keepalive", { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "keepalive") {
+    if (!state.connected) {
+      void connect();
+    } else {
+      send({ type: "pong" });
+      void publishTabs();
+    }
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+});
+
+void loadState().then(async () => {
+  for (const tabId of state.attachedTabIds) {
+    try {
+      await injectHelpers(tabId);
+    } catch {
+      // Tab may be restricted or closed.
+    }
+  }
+  await refreshBadges();
+  await connect();
+});
