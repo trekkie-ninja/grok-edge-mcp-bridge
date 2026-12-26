@@ -5,6 +5,7 @@
   "description": "Microsoft Edge MV3 extension and local Streamable HTTP MCP bridge for per-tab browser automation.",
   "license": "MIT",
   "type": "module",
+  "packageManager": "yarn@4.19.0",
   "engines": {
     "node": ">=20"
   },
@@ -14,9 +15,9 @@
     "packages/extension"
   ],
   "scripts": {
-    "build": "npm run build -w @grok-edge-mcp/shared && npm run build -w @grok-edge-mcp/bridge && npm run build -w @grok-edge-mcp/extension",
+    "build": "yarn workspaces foreach -A --topological-dev run build",
     "lint": "eslint .",
-    "typecheck": "npm run build -w @grok-edge-mcp/shared && npm run typecheck -w @grok-edge-mcp/shared && npm run typecheck -w @grok-edge-mcp/bridge && npm run typecheck -w @grok-edge-mcp/extension",
+    "typecheck": "yarn workspace @grok-edge-mcp/shared run build && yarn workspaces foreach -A --topological-dev run typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
     "clean": "node scripts/clean.mjs"

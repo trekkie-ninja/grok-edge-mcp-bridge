@@ -5,12 +5,13 @@ Thanks for helping improve `grok-edge-mcp-bridge`.
 ## Development setup
 
 ```bash
-npm install
-npm run build
-npm test
+corepack enable
+yarn install
+yarn build
+yarn test
 ```
 
-Use Node.js 20 or newer. The workspace has three packages:
+Use Node.js 20 or newer and Yarn 4 via Corepack. The repo pins Yarn 4.19.0. The workspace has three packages:
 
 - `packages/shared` — protocol types, guardrails, config paths, Tailscale detection
 - `packages/bridge` — localhost WebSocket hub, Streamable HTTP MCP server, CLI
@@ -21,7 +22,7 @@ Use Node.js 20 or newer. The workspace has three packages:
 1. Create a branch from `main`.
 2. Keep changes focused and typed (`strict` TypeScript).
 3. Add or update tests for security-sensitive behavior: token checks, tab isolation, and guardrails.
-4. Run `npm run lint`, `npm run typecheck`, `npm run build`, and `npm test`.
+4. Run `yarn lint`, `yarn typecheck`, `yarn build`, and `yarn test`.
 5. Describe the user-visible effect and any security implications.
 
 ## Design constraints

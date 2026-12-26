@@ -7,3 +7,12 @@ Thumbs.db
 packages/extension/dist/
 .grok-edge-mcp-bridge/
 *.tsbuildinfo
+
+# Yarn Berry
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions

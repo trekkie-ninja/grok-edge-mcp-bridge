@@ -28,14 +28,17 @@ Defaults on first run: **read-only on**, **no-submit on**.
 
 ## Quickstart
 
-Requirements: Node.js 20+, Microsoft Edge, and optionally Tailscale.
+Requirements: Node.js 20+, Yarn 4 (via Corepack), Microsoft Edge, and optionally Tailscale.
 
 ```bash
 git clone https://github.com/trekkie-ninja/grok-edge-mcp-bridge.git
 cd grok-edge-mcp-bridge
-npm install
-npm run build
+corepack enable
+yarn install
+yarn build
 ```
+
+If `yarn` is not on your PATH, run `corepack enable` once. The repo pins Yarn 4.19.0 in `package.json`.
 
 Start the bridge:
 
@@ -175,10 +178,10 @@ schtasks /Create /TN "GrokEdgeMcpBridge" /SC ONLOGON /TR "node C:\src\grok-edge-
 ## Development
 
 ```bash
-npm run lint
-npm run typecheck
-npm run build
-npm test
+yarn lint
+yarn typecheck
+yarn build
+yarn test
 ```
 
 CI runs the same commands on Ubuntu, macOS, and Windows.
