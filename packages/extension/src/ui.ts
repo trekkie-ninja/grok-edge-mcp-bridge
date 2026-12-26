@@ -123,7 +123,16 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
     indicatorInput.addEventListener("change", () => {
       void send({ type: "set_page_indicator", enabled: indicatorInput.checked }).then(render);
     });
-    guards.append(readOnly, noSubmit, indicator);
+    const cursor = el("label", "row");
+    const cursorInput = el("input");
+    cursorInput.type = "checkbox";
+    cursorInput.id = "toggle-bot-cursor";
+    cursorInput.checked = snapshot.state.showBotCursor;
+    cursor.append(cursorInput, document.createTextNode(" Show animated bot cursor"));
+    cursorInput.addEventListener("change", () => {
+      void send({ type: "set_bot_cursor", enabled: cursorInput.checked }).then(render);
+    });
+    guards.append(readOnly, noSubmit, indicator, cursor);
 
     tabs.replaceChildren(el("h2", "", "Tabs"));
     for (const tab of snapshot.tabs) {

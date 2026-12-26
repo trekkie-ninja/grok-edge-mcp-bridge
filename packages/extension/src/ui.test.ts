@@ -14,6 +14,7 @@ function snapshot(overrides: Partial<UiSnapshot["state"]> = {}): UiSnapshot {
       globalGuards: { readOnly: true, noSubmit: true },
       tabOverrides: {},
       showPageIndicator: true,
+      showBotCursor: true,
       recentAudit: [],
       ...overrides,
     },
@@ -74,5 +75,32 @@ describe("popup pairing form", () => {
       true,
     );
     expect(root.querySelector<HTMLInputElement>("#pairing-token")?.value).toBe("pasted-extension-token");
+  });
+
+  it("persists the animated bot cursor toggle through the UI request", async () => {
+    const requests: UiRequest[] = [];
+    let current = snapshot({ showBotCursor: true });
+    const send = async (request: UiRequest): Promise<UiSnapshot> => {
+      requests.push(request);
+      if (request.type === "set_bot_cursor") {
+        current = snapshot({ showBotCursor: request.enabled });
+      }
+      return current;
+    };
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    dispose = mountUi(root, { pollMs: 60_000, send });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const toggle = root.querySelector<HTMLInputElement>("#toggle-bot-cursor");
+    expect(toggle?.checked).toBe(true);
+    toggle!.checked = false;
+    toggle!.dispatchEvent(new Event("change", { bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(requests.some((request) => request.type === "set_bot_cursor" && request.enabled === false)).toBe(true);
   });
 });

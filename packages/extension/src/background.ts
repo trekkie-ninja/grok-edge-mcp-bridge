@@ -25,6 +25,7 @@ const defaultState = (): ExtensionState => ({
   globalGuards: { readOnly: true, noSubmit: true },
   tabOverrides: {},
   showPageIndicator: true,
+  showBotCursor: true,
   recentAudit: [],
 });
 
@@ -133,10 +134,75 @@ async function removeIndicator(tabId: number): Promise<void> {
       target: { tabId },
       func: () => {
         document.getElementById("grok-edge-mcp-indicator")?.remove();
+        const api = (globalThis as unknown as { grokEdgeMcp?: { removeBotCursor?: () => void } }).grokEdgeMcp;
+        api?.removeBotCursor?.();
+        document.getElementById("grok-edge-mcp-cursor-root")?.remove();
       },
     });
   } catch {
     // Restricted pages cannot be scripted.
+  }
+}
+
+function actionLabelForTool(tool: string): string {
+  switch (tool) {
+    case "get_page_snapshot":
+      return "Snapshot";
+    case "click":
+      return "Clicking";
+    case "type_text":
+      return "Typing";
+    case "select_option":
+      return "Selecting";
+    case "scroll":
+      return "Scrolling";
+    case "press_key":
+      return "Pressing key";
+    case "wait_for":
+      return "Waiting";
+    case "navigate_tab":
+      return "Navigating";
+    default:
+      return "Reading";
+  }
+}
+
+async function showTabCursor(
+  tabId: number,
+  tool: string,
+  target?: { ref?: string; selector?: string; click?: boolean },
+): Promise<void> {
+  if (!state.showBotCursor) {
+    return;
+  }
+  try {
+    await executeInTab(
+      tabId,
+      (label: string, ref?: string, selector?: string, click?: boolean) => {
+        const api = (globalThis as unknown as {
+          grokEdgeMcp?: {
+            showBotCursor?: (options: { label: string; ref?: string; selector?: string; click?: boolean }) => Promise<unknown>;
+          };
+        }).grokEdgeMcp;
+        return api?.showBotCursor?.({ label, ref, selector, click }) ?? Promise.resolve();
+      },
+      [actionLabelForTool(tool), target?.ref ?? "", target?.selector ?? "", Boolean(target?.click)],
+    );
+  } catch {
+    // Overlay is best-effort and must never block the underlying tool.
+  }
+}
+
+async function removeCursorsFromAttachedTabs(): Promise<void> {
+  for (const tabId of state.attachedTabIds) {
+    await removeIndicator(tabId);
+    if (state.showPageIndicator) {
+      try {
+        await injectHelpers(tabId);
+      } catch {
+        // Restricted pages cannot be scripted.
+      }
+    }
   }
 }
 
@@ -201,6 +267,14 @@ async function runTool(tool: string, args: Record<string, unknown>): Promise<unk
   }
 
   const tab = await chrome.tabs.get(tabId);
+  const cursorTarget = {
+    ref: typeof args.ref === "string" ? args.ref : undefined,
+    selector: typeof args.selector === "string" ? args.selector : undefined,
+    click: tool === "click",
+  };
+  if (tool !== "describe_click_target" && tool !== "get_tab_info" && tool !== "focus_tab") {
+    await showTabCursor(tabId, tool, cursorTarget);
+  }
 
   switch (tool) {
     case "describe_click_target": {
@@ -600,6 +674,13 @@ async function handleUi(request: UiRequest): Promise<UiSnapshot> {
     case "set_page_indicator":
       state.showPageIndicator = request.enabled;
       await saveState();
+      break;
+    case "set_bot_cursor":
+      state.showBotCursor = request.enabled;
+      await saveState();
+      if (!request.enabled) {
+        await removeCursorsFromAttachedTabs();
+      }
       break;
     case "reconnect":
       await connect();

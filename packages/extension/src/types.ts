@@ -14,6 +14,7 @@ export interface ExtensionState {
   globalGuards: GuardrailState;
   tabOverrides: Record<string, TabOverride>;
   showPageIndicator: boolean;
+  showBotCursor: boolean;
   recentAudit: AuditEntry[];
 }
 
@@ -42,4 +43,5 @@ export type UiRequest =
   | { type: "set_global_guards"; readOnly: boolean; noSubmit: boolean }
   | { type: "set_tab_override"; tabId: number; readOnly?: boolean; noSubmit?: boolean }
   | { type: "set_page_indicator"; enabled: boolean }
+  | { type: "set_bot_cursor"; enabled: boolean }
   | { type: "reconnect" };

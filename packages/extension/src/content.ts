@@ -1,3 +1,4 @@
+import { hideBotCursor, removeBotCursor, showBotCursor } from "./bot-cursor.js";
 import {
   clickElement,
   collectSnapshot,
@@ -50,6 +51,9 @@ if (!(globalThis as unknown as { grokEdgeMcpInstalled?: boolean }).grokEdgeMcpIn
     pressKey,
     scrollPage,
     pageHasWaitTarget,
+    showBotCursor,
+    hideBotCursor,
+    removeBotCursor,
     consoleErrors,
   };
 }
