@@ -18,13 +18,19 @@ Security fixes are applied to the latest `0.1.x` release line.
 
 ## Reporting a vulnerability
 
-Please report security issues privately to the repository owner through GitHub Security Advisories on `trekkie-ninja/grok-edge-mcp-bridge`. Include:
+Please report security issues privately through GitHub Private Vulnerability Reporting:
+
+https://github.com/trekkie-ninja/grok-edge-mcp-bridge/security/advisories/new
+
+Include:
 
 - A description of the issue and impact
 - Steps to reproduce
 - Affected version or commit
 
 Do not open a public issue for an unpatched vulnerability.
+
+We aim to acknowledge a report within 3 business days and to share a remediation plan or status update within 14 days, depending on severity and complexity.
 
 ## Operator checklist
 

@@ -22,7 +22,7 @@ Use Node.js 20 or newer and Yarn 4 via Corepack. The repo pins Yarn 4.19.0. The 
 1. Create a branch from `main`.
 2. Keep changes focused and typed (`strict` TypeScript).
 3. Add or update tests for security-sensitive behavior: token checks, tab isolation, and guardrails.
-4. Run `yarn lint`, `yarn typecheck`, `yarn build`, and `yarn test`.
+4. Run `yarn npm audit --all --recursive --severity high`, `yarn lint`, `yarn typecheck`, `yarn build`, and `yarn test`.
 5. Describe the user-visible effect and any security implications.
 
 ## Design constraints
