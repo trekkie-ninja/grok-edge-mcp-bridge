@@ -1,3 +1,5 @@
+import { isScriptableUrl } from "./scriptable-url.js";
+
 export function sanitizeScriptArgs<T>(value: T): T {
   return sanitizeValue(value) as T;
 }
@@ -43,11 +45,25 @@ export async function executeTabScript<T>(
   func: (...args: never[]) => T | Promise<T>,
   args: unknown[] = [],
 ): Promise<T> {
+  let tabUrl: string | undefined;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    tabUrl = tab.url;
+  } catch (error) {
+    throw error instanceof Error ? error : new Error(String(error));
+  }
+  if (!isScriptableUrl(tabUrl)) {
+    throw new Error("Cannot access this browser page.");
+  }
   const sanitized = sanitizeScriptArgs(args);
-  const [result] = await chrome.scripting.executeScript({
-    target: { tabId },
-    func: func as (...args: unknown[]) => T,
-    args: sanitized,
-  });
-  return result?.result as T;
+  try {
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: func as (...args: unknown[]) => T,
+      args: sanitized,
+    });
+    return result?.result as T;
+  } catch (error) {
+    throw error instanceof Error ? error : new Error(String(error));
+  }
 }

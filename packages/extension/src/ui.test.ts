@@ -103,4 +103,51 @@ describe("popup pairing form", () => {
 
     expect(requests.some((request) => request.type === "set_bot_cursor" && request.enabled === false)).toBe(true);
   });
+
+  it("disables Attach on restricted browser pages and keeps tab buttons across polls", async () => {
+    vi.useFakeTimers();
+    const current = snapshot();
+    current.tabs = [
+      {
+        tabId: 1,
+        windowId: 1,
+        title: "Extensions",
+        url: "edge://extensions",
+        attached: false,
+        readOnly: true,
+        noSubmit: true,
+      },
+      {
+        tabId: 2,
+        windowId: 1,
+        title: "Example",
+        url: "https://example.com",
+        attached: false,
+        readOnly: true,
+        noSubmit: true,
+      },
+    ];
+    const send = async (): Promise<UiSnapshot> => current;
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    dispose = mountUi(root, { pollMs: 2000, send });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const buttons = [...root.querySelectorAll("button")].filter((button) => button.textContent === "Attach");
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]?.disabled).toBe(true);
+    expect(root.textContent).toContain("Browser pages can't be attached");
+    expect(buttons[1]?.disabled).toBe(false);
+
+    const attach = buttons[1];
+    const cursor = root.querySelector("#toggle-bot-cursor");
+    await vi.advanceTimersByTimeAsync(2500);
+    await Promise.resolve();
+
+    const buttonsAfterPoll = [...root.querySelectorAll("button")].filter((button) => button.textContent === "Attach");
+    expect(buttonsAfterPoll[1]).toBe(attach);
+    expect(root.querySelector("#toggle-bot-cursor")).toBe(cursor);
+  });
 });

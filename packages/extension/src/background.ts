@@ -12,6 +12,7 @@ import {
 } from "@grok-edge-mcp/shared";
 import { nextBackoffMs } from "./reconnect.js";
 import { executeTabScript, optionalScriptString } from "./script-args.js";
+import { isScriptableUrl } from "./scriptable-url.js";
 import type { ExtensionState, TabOverride, UiRequest, UiSnapshot, UiTab } from "./types.js";
 
 const DEFAULT_WS_URL = `ws://127.0.0.1:${WS_DEFAULT_PORT}`;
@@ -103,13 +104,48 @@ async function refreshBadges(): Promise<void> {
   }
 }
 
+async function tabScriptUrl(tabId: number): Promise<string | undefined> {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    return tab.url;
+  } catch {
+    return undefined;
+  }
+}
+
+async function canScriptTab(tabId: number): Promise<boolean> {
+  return isScriptableUrl(await tabScriptUrl(tabId));
+}
+
+async function executeScriptSafe(
+  injection: chrome.scripting.ScriptInjection<unknown[], unknown>,
+): Promise<boolean> {
+  const tabId = injection.target.tabId;
+  if (tabId === undefined || !(await canScriptTab(tabId))) {
+    return false;
+  }
+  try {
+    await chrome.scripting.executeScript(injection);
+    return true;
+  } catch {
+    // Restricted, discarded, or closed tabs must never crash the service worker.
+    return false;
+  }
+}
+
 async function injectHelpers(tabId: number): Promise<void> {
-  await chrome.scripting.executeScript({
+  if (!(await canScriptTab(tabId))) {
+    throw new Error("Browser pages can't be attached");
+  }
+  const injected = await executeScriptSafe({
     target: { tabId },
     files: ["content.js"],
   });
+  if (!injected) {
+    throw new Error("Browser pages can't be attached");
+  }
   if (state.showPageIndicator) {
-    await chrome.scripting.executeScript({
+    await executeScriptSafe({
       target: { tabId },
       func: () => {
         const existing = document.getElementById("grok-edge-mcp-indicator");
@@ -130,19 +166,15 @@ async function injectHelpers(tabId: number): Promise<void> {
 }
 
 async function removeIndicator(tabId: number): Promise<void> {
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => {
-        document.getElementById("grok-edge-mcp-indicator")?.remove();
-        const api = (globalThis as unknown as { grokEdgeMcp?: { removeBotCursor?: () => void } }).grokEdgeMcp;
-        api?.removeBotCursor?.();
-        document.getElementById("grok-edge-mcp-cursor-root")?.remove();
-      },
-    });
-  } catch {
-    // Restricted pages cannot be scripted.
-  }
+  await executeScriptSafe({
+    target: { tabId },
+    func: () => {
+      document.getElementById("grok-edge-mcp-indicator")?.remove();
+      const api = (globalThis as unknown as { grokEdgeMcp?: { removeBotCursor?: () => void } }).grokEdgeMcp;
+      api?.removeBotCursor?.();
+      document.getElementById("grok-edge-mcp-cursor-root")?.remove();
+    },
+  });
 }
 
 function actionLabelForTool(tool: string): string {
@@ -201,18 +233,21 @@ async function showTabCursor(
 
 async function removeCursorsFromAttachedTabs(): Promise<void> {
   for (const tabId of state.attachedTabIds) {
-    await removeIndicator(tabId);
-    if (state.showPageIndicator) {
-      try {
+    try {
+      await removeIndicator(tabId);
+      if (state.showPageIndicator && (await canScriptTab(tabId))) {
         await injectHelpers(tabId);
-      } catch {
-        // Restricted pages cannot be scripted.
       }
+    } catch {
+      // Restricted, discarded, or closed tabs must not block cursor cleanup.
     }
   }
 }
 
 async function attachTab(tabId: number): Promise<void> {
+  if (!(await canScriptTab(tabId))) {
+    throw new Error("Browser pages can't be attached");
+  }
   if (!state.attachedTabIds.includes(tabId)) {
     state.attachedTabIds.push(tabId);
   }
@@ -220,7 +255,7 @@ async function attachTab(tabId: number): Promise<void> {
     await injectHelpers(tabId);
   } catch (error) {
     state.attachedTabIds = state.attachedTabIds.filter((id) => id !== tabId);
-    throw error;
+    throw error instanceof Error ? error : new Error(String(error));
   }
   await publishTabs();
 }
@@ -228,7 +263,11 @@ async function attachTab(tabId: number): Promise<void> {
 async function detachTab(tabId: number): Promise<void> {
   state.attachedTabIds = state.attachedTabIds.filter((id) => id !== tabId);
   delete state.tabOverrides[String(tabId)];
-  await removeIndicator(tabId);
+  try {
+    await removeIndicator(tabId);
+  } catch {
+    // Restricted pages cannot be scripted.
+  }
   await publishTabs();
 }
 
@@ -237,7 +276,11 @@ async function detachAll(): Promise<void> {
   state.attachedTabIds = [];
   state.tabOverrides = {};
   for (const tabId of ids) {
-    await removeIndicator(tabId);
+    try {
+      await removeIndicator(tabId);
+    } catch {
+      // Restricted pages cannot be scripted.
+    }
   }
   await publishTabs();
 }
@@ -645,7 +688,7 @@ async function uiSnapshot(): Promise<UiSnapshot> {
   };
 }
 
-async function handleUi(request: UiRequest): Promise<UiSnapshot> {
+export async function handleUi(request: UiRequest): Promise<UiSnapshot> {
   switch (request.type) {
     case "get_snapshot":
       break;
@@ -699,20 +742,52 @@ async function handleUi(request: UiRequest): Promise<UiSnapshot> {
   return uiSnapshot();
 }
 
+async function snapshotAfterUiError(error: unknown): Promise<UiSnapshot> {
+  state.lastError = error instanceof Error ? error.message : String(error);
+  try {
+    return await uiSnapshot();
+  } catch {
+    return {
+      state: { ...state, lastError: state.lastError },
+      tabs: [],
+      attached: [],
+    };
+  }
+}
+
 chrome.runtime.onMessage.addListener((message: UiRequest, _sender, sendResponse) => {
-  void handleUi(message).then(sendResponse);
+  void handleUi(message)
+    .then(sendResponse)
+    .catch((error: unknown) => {
+      void snapshotAfterUiError(error).then(sendResponse);
+    });
   return true;
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (state.attachedTabIds.includes(tabId)) {
-    void detachTab(tabId);
+    void detachTab(tabId).catch((error: unknown) => {
+      state.lastError = error instanceof Error ? error.message : String(error);
+    });
   }
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (state.attachedTabIds.includes(tabId) && changeInfo.status === "complete") {
-    void injectHelpers(tabId).then(() => publishTabs());
+    void (async () => {
+      try {
+        if (await canScriptTab(tabId)) {
+          await injectHelpers(tabId);
+        }
+      } catch {
+        // Restricted, discarded, or closed tabs must never crash the service worker.
+      }
+      try {
+        await publishTabs();
+      } catch (error) {
+        state.lastError = error instanceof Error ? error.message : String(error);
+      }
+    })();
   }
 });
 
@@ -741,7 +816,9 @@ export function setAttachedTabsForTest(tabIds: number[], options?: { readOnly?: 
 void loadState().then(async () => {
   for (const tabId of state.attachedTabIds) {
     try {
-      await injectHelpers(tabId);
+      if (await canScriptTab(tabId)) {
+        await injectHelpers(tabId);
+      }
     } catch {
       // Tab may be restricted or closed.
     }

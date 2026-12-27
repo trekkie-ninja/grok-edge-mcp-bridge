@@ -1,4 +1,5 @@
-import type { UiRequest, UiSnapshot } from "./types.js";
+import { isScriptableUrl } from "./scriptable-url.js";
+import type { UiRequest, UiSnapshot, UiTab } from "./types.js";
 
 export interface MountUiOptions {
   pollMs?: number;
@@ -28,6 +29,13 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
   let draftWsUrl: string | undefined;
   let pairingDirty = false;
   let built = false;
+  let guardsBuilt = false;
+  let lastTabsKey = "";
+  let lastAuditKey = "";
+  let readOnlyInput: HTMLInputElement | undefined;
+  let noSubmitInput: HTMLInputElement | undefined;
+  let indicatorInput: HTMLInputElement | undefined;
+  let cursorInput: HTMLInputElement | undefined;
 
   const statusLine = el("div", "status bad", "Bridge disconnected");
   const errorLine = el("p", "muted");
@@ -89,51 +97,81 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
     wsUrl.value = snapshot.state.wsUrl;
   };
 
-  const renderDynamic = (snapshot: UiSnapshot) => {
-    statusLine.className = snapshot.state.connected ? "status ok" : "status bad";
-    statusLine.textContent = snapshot.state.connected ? "Bridge connected" : "Bridge disconnected";
-    errorLine.textContent = snapshot.state.lastError;
-    errorLine.hidden = snapshot.state.lastError === "";
+  const tabsKey = (snapshotTabs: UiTab[]): string =>
+    JSON.stringify(
+      snapshotTabs.map((tab) => ({
+        tabId: tab.tabId,
+        title: tab.title,
+        url: tab.url,
+        attached: tab.attached,
+        readOnly: tab.readOnly,
+        noSubmit: tab.noSubmit,
+        scriptable: isScriptableUrl(tab.url),
+      })),
+    );
 
-    guards.replaceChildren(el("h2", "", "Guardrails"));
-    const readOnly = el("label", "row");
-    const readOnlyInput = el("input");
-    readOnlyInput.type = "checkbox";
-    readOnlyInput.checked = snapshot.state.globalGuards.readOnly;
-    readOnly.append(readOnlyInput, document.createTextNode(" Global read-only"));
-    const noSubmit = el("label", "row");
-    const noSubmitInput = el("input");
-    noSubmitInput.type = "checkbox";
-    noSubmitInput.checked = snapshot.state.globalGuards.noSubmit;
-    noSubmit.append(noSubmitInput, document.createTextNode(" Global no-submit"));
-    const applyGuards = () => {
-      void send({
-        type: "set_global_guards",
-        readOnly: readOnlyInput.checked,
-        noSubmit: noSubmitInput.checked,
-      }).then(render);
-    };
-    readOnlyInput.addEventListener("change", applyGuards);
-    noSubmitInput.addEventListener("change", applyGuards);
-    const indicator = el("label", "row");
-    const indicatorInput = el("input");
-    indicatorInput.type = "checkbox";
-    indicatorInput.checked = snapshot.state.showPageIndicator;
-    indicator.append(indicatorInput, document.createTextNode(" Show page indicator"));
-    indicatorInput.addEventListener("change", () => {
-      void send({ type: "set_page_indicator", enabled: indicatorInput.checked }).then(render);
-    });
-    const cursor = el("label", "row");
-    const cursorInput = el("input");
-    cursorInput.type = "checkbox";
-    cursorInput.id = "toggle-bot-cursor";
-    cursorInput.checked = snapshot.state.showBotCursor;
-    cursor.append(cursorInput, document.createTextNode(" Show animated bot cursor"));
-    cursorInput.addEventListener("change", () => {
-      void send({ type: "set_bot_cursor", enabled: cursorInput.checked }).then(render);
-    });
-    guards.append(readOnly, noSubmit, indicator, cursor);
+  const auditKey = (snapshot: UiSnapshot): string => JSON.stringify(snapshot.state.recentAudit.slice(0, 12));
 
+  const syncCheckbox = (input: HTMLInputElement | undefined, checked: boolean) => {
+    if (!input || document.activeElement === input) {
+      return;
+    }
+    input.checked = checked;
+  };
+
+  const ensureGuards = (snapshot: UiSnapshot) => {
+    if (!guardsBuilt) {
+      guards.replaceChildren(el("h2", "", "Guardrails"));
+      const readOnly = el("label", "row");
+      readOnlyInput = el("input");
+      readOnlyInput.type = "checkbox";
+      readOnlyInput.id = "toggle-global-read-only";
+      readOnly.append(readOnlyInput, document.createTextNode(" Global read-only"));
+      const noSubmit = el("label", "row");
+      noSubmitInput = el("input");
+      noSubmitInput.type = "checkbox";
+      noSubmitInput.id = "toggle-global-no-submit";
+      noSubmit.append(noSubmitInput, document.createTextNode(" Global no-submit"));
+      const applyGuards = () => {
+        void send({
+          type: "set_global_guards",
+          readOnly: Boolean(readOnlyInput?.checked),
+          noSubmit: Boolean(noSubmitInput?.checked),
+        }).then(render);
+      };
+      readOnlyInput.addEventListener("change", applyGuards);
+      noSubmitInput.addEventListener("change", applyGuards);
+      const indicator = el("label", "row");
+      indicatorInput = el("input");
+      indicatorInput.type = "checkbox";
+      indicatorInput.id = "toggle-page-indicator";
+      indicator.append(indicatorInput, document.createTextNode(" Show page indicator"));
+      indicatorInput.addEventListener("change", () => {
+        void send({ type: "set_page_indicator", enabled: Boolean(indicatorInput?.checked) }).then(render);
+      });
+      const cursor = el("label", "row");
+      cursorInput = el("input");
+      cursorInput.type = "checkbox";
+      cursorInput.id = "toggle-bot-cursor";
+      cursor.append(cursorInput, document.createTextNode(" Show animated bot cursor"));
+      cursorInput.addEventListener("change", () => {
+        void send({ type: "set_bot_cursor", enabled: Boolean(cursorInput?.checked) }).then(render);
+      });
+      guards.append(readOnly, noSubmit, indicator, cursor);
+      guardsBuilt = true;
+    }
+    syncCheckbox(readOnlyInput, snapshot.state.globalGuards.readOnly);
+    syncCheckbox(noSubmitInput, snapshot.state.globalGuards.noSubmit);
+    syncCheckbox(indicatorInput, snapshot.state.showPageIndicator);
+    syncCheckbox(cursorInput, snapshot.state.showBotCursor);
+  };
+
+  const renderTabs = (snapshot: UiSnapshot) => {
+    const nextKey = tabsKey(snapshot.tabs);
+    if (nextKey === lastTabsKey) {
+      return;
+    }
+    lastTabsKey = nextKey;
     tabs.replaceChildren(el("h2", "", "Tabs"));
     for (const tab of snapshot.tabs) {
       const row = el("div", "tab");
@@ -167,17 +205,31 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
         tabNoSubmitInput.addEventListener("change", applyTab);
         actions.append(detach, tabReadOnly, tabNoSubmit);
       } else {
+        const scriptable = isScriptableUrl(tab.url);
         const attach = el("button", "primary", "Attach");
         attach.type = "button";
-        attach.addEventListener("click", () => {
-          void send({ type: "attach", tabId: tab.tabId }).then(render);
-        });
+        attach.disabled = !scriptable;
+        if (scriptable) {
+          attach.addEventListener("click", () => {
+            void send({ type: "attach", tabId: tab.tabId }).then(render);
+          });
+        }
         actions.append(attach);
+        if (!scriptable) {
+          actions.append(el("div", "muted", "Browser pages can't be attached"));
+        }
       }
       row.append(actions);
       tabs.append(row);
     }
+  };
 
+  const renderAudit = (snapshot: UiSnapshot) => {
+    const nextKey = auditKey(snapshot);
+    if (nextKey === lastAuditKey) {
+      return;
+    }
+    lastAuditKey = nextKey;
     audit.replaceChildren(el("h2", "", "Recent bridge activity"));
     if (snapshot.state.recentAudit.length === 0) {
       audit.append(el("p", "muted", "No MCP tool calls recorded yet."));
@@ -187,6 +239,16 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
         audit.append(el("div", "muted", `${entry.timestamp} — ${line} — ${entry.reason}`));
       }
     }
+  };
+
+  const renderDynamic = (snapshot: UiSnapshot) => {
+    statusLine.className = snapshot.state.connected ? "status ok" : "status bad";
+    statusLine.textContent = snapshot.state.connected ? "Bridge connected" : "Bridge disconnected";
+    errorLine.textContent = snapshot.state.lastError;
+    errorLine.hidden = snapshot.state.lastError === "";
+    ensureGuards(snapshot);
+    renderTabs(snapshot);
+    renderAudit(snapshot);
   };
 
   const render = async () => {
