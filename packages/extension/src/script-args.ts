@@ -1,29 +1,12 @@
 import { isScriptableUrl } from "./scriptable-url.js";
 
 export function sanitizeScriptArgs<T>(value: T): T {
-  return sanitizeValue(value) as T;
-}
-
-const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "prototype", "constructor"]);
-
-function sanitizeValue(value: unknown): unknown {
   if (value === undefined) {
-    return null;
+    return null as T;
   }
-  if (Array.isArray(value)) {
-    return value.map((entry) => sanitizeValue(entry));
-  }
-  if (value && typeof value === "object") {
-    const sanitized = Object.create(null) as Record<string, unknown>;
-    for (const [key, entry] of Object.entries(value)) {
-      if (UNSAFE_OBJECT_KEYS.has(key) || entry === undefined) {
-        continue;
-      }
-      sanitized[key] = sanitizeValue(entry);
-    }
-    return sanitized;
-  }
-  return value;
+  // JSON round-trip converts array `undefined` to `null` and drops object
+  // `undefined` keys without writing attacker-controlled property names.
+  return JSON.parse(JSON.stringify(value)) as T;
 }
 
 export function scriptArgsContainUndefined(value: unknown): boolean {

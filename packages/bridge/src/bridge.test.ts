@@ -114,6 +114,7 @@ describe("local bridge", () => {
   let tempDir: string | undefined;
   let bridge: RunningBridge | undefined;
   let extension: FakeExtension | undefined;
+  let mcpPort = 0;
 
   afterEach(async () => {
     extension?.close();
@@ -124,25 +125,27 @@ describe("local bridge", () => {
     tempDir = undefined;
     bridge = undefined;
     extension = undefined;
+    mcpPort = 0;
   });
 
   async function boot(): Promise<RunningBridge> {
     tempDir = await mkdtemp(path.join(os.tmpdir(), "grok-edge-mcp-"));
+    mcpPort = 18000 + Math.floor(Math.random() * 2000);
     bridge = await startBridge({
       configDir: tempDir,
       host: "127.0.0.1",
       wsPort: 0,
-      mcpPort: 0,
+      mcpPort,
       preferTailscale: false,
     });
     return bridge;
   }
 
-  function localhostMcpUrl(port: number): string {
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      throw new Error(`Unexpected MCP port ${port}`);
+  function localhostMcpUrl(): string {
+    if (!Number.isInteger(mcpPort) || mcpPort < 1 || mcpPort > 65535) {
+      throw new Error(`Unexpected MCP port ${mcpPort}`);
     }
-    return `http://127.0.0.1:${port}/mcp`;
+    return `http://127.0.0.1:${mcpPort}/mcp`;
   }
 
   it("binds the extension WebSocket to localhost only and persists tokens", async () => {
@@ -182,8 +185,8 @@ describe("local bridge", () => {
   });
 
   it("rejects MCP requests without the MCP bearer token", async () => {
-    const running = await boot();
-    const response = await fetch(localhostMcpUrl(running.mcpPort), {
+    await boot();
+    const response = await fetch(localhostMcpUrl(), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
@@ -198,7 +201,7 @@ describe("local bridge", () => {
     await waitFor(() => running.hub.tabs.length === 1);
 
     const client = new Client({ name: "test-client", version: "0.1.0" });
-    const transport = new StreamableHTTPClientTransport(new URL(localhostMcpUrl(running.mcpPort)), {
+    const transport = new StreamableHTTPClientTransport(new URL(localhostMcpUrl()), {
       requestInit: {
         headers: {
           Authorization: `Bearer ${running.config.mcpToken}`,

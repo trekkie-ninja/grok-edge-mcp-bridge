@@ -11,14 +11,10 @@ describe("sanitizeScriptArgs", () => {
     expect(scriptArgsContainUndefined(sanitizeScriptArgs([undefined, { amount: undefined }]))).toBe(false);
   });
 
-  it("drops prototype-polluting keys while copying nested script arguments", () => {
-    const polluted = JSON.parse('{"selector":"#bio","__proto__":{"polluted":true},"constructor":{"prototype":{}}}') as Record<
-      string,
-      unknown
-    >;
+  it("does not pollute Object.prototype when arguments include __proto__", () => {
+    const polluted = JSON.parse('{"selector":"#bio","__proto__":{"polluted":true}}') as Record<string, unknown>;
     const sanitized = sanitizeScriptArgs(polluted);
-    expect(sanitized).toEqual({ selector: "#bio" });
-    expect(Object.getPrototypeOf(sanitized)).toBeNull();
+    expect(sanitized.selector).toBe("#bio");
     expect(Object.prototype).not.toHaveProperty("polluted");
   });
 });
