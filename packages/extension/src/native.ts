@@ -1,5 +1,5 @@
 import { NATIVE_HOST_NAME } from "@grok-edge-mcp/shared";
-import type { BindMode } from "./types.js";
+import type { BindMode, McpHostSource } from "./types.js";
 
 export interface NativePairing {
   extensionToken: string;
@@ -10,6 +10,7 @@ export interface NativePairing {
   mcpPort: number;
   wsPort: number;
   bindMode: BindMode;
+  mcpHostSource?: McpHostSource;
 }
 
 export interface NativeStatus {
@@ -22,6 +23,7 @@ export interface NativeStatus {
   mcpPort: number;
   wsPort: number;
   bindMode: BindMode;
+  mcpHostSource?: McpHostSource;
 }
 
 export interface NativeResponse {

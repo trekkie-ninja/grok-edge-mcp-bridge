@@ -312,6 +312,12 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
     errorLine.textContent = snapshot.state.lastError;
     errorLine.hidden = snapshot.state.lastError === "";
     mcpLine.textContent = snapshot.state.mcpUrl ? `MCP URL: ${snapshot.state.mcpUrl}` : "MCP URL appears after the bridge starts.";
+    if (
+      snapshot.state.bindMode === "auto" &&
+      (snapshot.state.mcpHostSource === "localhost" || snapshot.state.mcpHost === "127.0.0.1")
+    ) {
+      mcpLine.textContent = `${mcpLine.textContent} MCP only on localhost — Tailscale is off.`;
+    }
     installHelp.hidden = snapshot.state.installState !== "needs_install";
     installHelp.textContent =
       "Double-click Install Grok Edge MCP Bridge once, then reload this extension. After that the bridge starts on its own.";

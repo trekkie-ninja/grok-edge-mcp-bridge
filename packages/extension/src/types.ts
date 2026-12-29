@@ -3,6 +3,7 @@ import type { AttachedTab, AuditEntry, GuardrailState } from "@grok-edge-mcp/sha
 export type BridgeInstallState = "connected" | "not_running" | "needs_install" | "needs_pairing" | "connecting";
 
 export type BindMode = "auto" | "localhost" | "explicit";
+export type McpHostSource = "explicit" | "tailscale" | "localhost" | "unknown";
 
 export interface TabOverride {
   readOnly?: boolean;
@@ -28,6 +29,7 @@ export interface ExtensionState {
   wsPort: number;
   mcpPort: number;
   mcpHost: string;
+  mcpHostSource: McpHostSource;
 }
 
 export interface UiTab {

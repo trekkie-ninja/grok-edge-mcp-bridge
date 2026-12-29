@@ -33,6 +33,14 @@ function render(current: UiSnapshot): void {
     el("h2", "", "Bridge"),
     el("p", current.state.connected ? "status ok" : "status bad", current.state.connected ? "Connected" : "Not connected"),
     el("p", "muted", current.state.mcpUrl ? `MCP URL: ${current.state.mcpUrl}` : "MCP URL is unavailable until the bridge starts."),
+    el(
+      "p",
+      "muted",
+      current.state.bindMode === "auto" &&
+        (current.state.mcpHostSource === "localhost" || current.state.mcpHost === "127.0.0.1")
+        ? "MCP only on localhost — Tailscale is off."
+        : "",
+    ),
     el("p", "muted", current.state.lastError),
   );
 

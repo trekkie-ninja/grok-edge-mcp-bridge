@@ -38,6 +38,8 @@ describe("autostart units", () => {
     });
     expect(unit).toContain("Restart=always");
     expect(unit).toContain('ExecStart="/usr/bin/node"');
+    expect(unit).toContain("start --managed");
+    expect(unit).toContain("GROK_EDGE_MCP_MANAGED=1");
   });
 
   it("keeps the macOS launch agent alive", () => {
@@ -48,5 +50,6 @@ describe("autostart units", () => {
     });
     expect(plist).toContain("<key>KeepAlive</key>");
     expect(plist).toContain("<true/>");
+    expect(plist).toContain("--managed");
   });
 });

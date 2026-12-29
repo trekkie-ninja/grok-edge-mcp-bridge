@@ -111,29 +111,50 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Run
   await persistStatus(mcp.host, mcp.port, bind.source);
 
   let currentBind = bind;
+  let rebinding = false;
+  const rebindMcp = async (): Promise<void> => {
+    if (rebinding) {
+      return;
+    }
+    const next = resolveMcpBindHost({ preferTailscale: true });
+    if (next.host === currentBind.host) {
+      return;
+    }
+    rebinding = true;
+    const previous = currentBind;
+    const previousServer = mcp;
+    try {
+      await previousServer.close();
+      mcp = await startMcpHttpServer({
+        host: next.host,
+        port: mcpPort,
+        token: config.mcpToken,
+        hub,
+      });
+      currentBind = next;
+      await persistStatus(mcp.host, mcp.port, next.source);
+    } catch {
+      try {
+        mcp = await startMcpHttpServer({
+          host: previous.host,
+          port: mcpPort,
+          token: config.mcpToken,
+          hub,
+        });
+        currentBind = previous;
+        await persistStatus(mcp.host, mcp.port, previous.source);
+      } catch {
+        // The next watcher tick retries the bind.
+      }
+    } finally {
+      rebinding = false;
+    }
+  };
   const watchTailscale =
     bindOptions.preferTailscale && !bindOptions.host
       ? setInterval(() => {
-          void (async () => {
-            const next = resolveMcpBindHost({ preferTailscale: true });
-            if (next.host === currentBind.host) {
-              return;
-            }
-            try {
-              await mcp.close();
-              mcp = await startMcpHttpServer({
-                host: next.host,
-                port: mcpPort,
-                token: config.mcpToken,
-                hub,
-              });
-              currentBind = next;
-              await persistStatus(mcp.host, mcp.port, next.source);
-            } catch {
-              // Keep serving on the previous bind if the new address is not ready yet.
-            }
-          })();
-        }, 15_000)
+          void rebindMcp();
+        }, 5_000)
       : undefined;
 
   return {

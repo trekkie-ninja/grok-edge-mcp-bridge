@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { getConfigDir, getConfigFilePath, PRODUCT_VERSION } from "@grok-edge-mcp/shared/node";
 import { loadOrCreateConfig } from "./config.js";
-import { ensureBridgeRunning, restartBridge } from "./daemon.js";
+import { claimForegroundOwnership, ensureBridgeRunning, restartBridge } from "./daemon.js";
 import { isBridgeHealthy } from "./health.js";
 import { installBridge, uninstallBridge } from "./installer.js";
 import { runNativeHost } from "./native-host.js";
@@ -17,10 +17,17 @@ interface CliArgs {
   fromDir?: string;
   skipService: boolean;
   purgeConfig: boolean;
+  managed: boolean;
 }
 
 function parseArgs(argv: string[]): CliArgs {
-  const args: CliArgs = { command: "start", noTailscale: false, skipService: false, purgeConfig: false };
+  const args: CliArgs = {
+    command: "start",
+    noTailscale: false,
+    skipService: false,
+    purgeConfig: false,
+    managed: process.env.GROK_EDGE_MCP_MANAGED === "1",
+  };
   const rest = [...argv];
   if (rest[0] && !rest[0].startsWith("-")) {
     args.command = rest.shift() ?? "start";
@@ -47,6 +54,8 @@ function parseArgs(argv: string[]): CliArgs {
       args.skipService = true;
     } else if (flag === "--purge-config") {
       args.purgeConfig = true;
+    } else if (flag === "--managed") {
+      args.managed = true;
     } else if (flag === "--help" || flag === "-h") {
       args.command = "help";
     } else if (flag === "--version" || flag === "-v") {
@@ -163,20 +172,14 @@ async function main(): Promise<void> {
   }
 
   if (await isBridgeHealthy()) {
-    const status = await getPublicStatus();
-    console.log(`grok-edge-mcp-bridge ${PRODUCT_VERSION} is already running`);
-    console.log(`MCP:        ${status.mcpUrl}`);
-    // Stay alive so a user service does not treat a duplicate start as a clean exit.
-    await new Promise<void>((resolve) => {
-      const timer = setInterval(() => {
-        void isBridgeHealthy().then((healthy) => {
-          if (!healthy) {
-            clearInterval(timer);
-            resolve();
-          }
-        });
-      }, 2000);
-    });
+    if (!args.managed) {
+      const status = await getPublicStatus();
+      console.log(`grok-edge-mcp-bridge ${PRODUCT_VERSION} is already running`);
+      console.log(`MCP:        ${status.mcpUrl}`);
+      return;
+    }
+    console.log("Taking over a bridge process that is not owned by this service.");
+    await claimForegroundOwnership();
   }
 
   const startOptions: {

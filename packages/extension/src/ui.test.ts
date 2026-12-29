@@ -24,6 +24,7 @@ function snapshot(overrides: Partial<UiSnapshot["state"]> = {}): UiSnapshot {
       wsPort: 17373,
       mcpPort: 17374,
       mcpHost: "",
+      mcpHostSource: "unknown",
       ...overrides,
     },
     tabs: [],
@@ -163,5 +164,25 @@ describe("popup pairing form", () => {
     const buttonsAfterPoll = [...root.querySelectorAll("button")].filter((button) => button.textContent === "Attach");
     expect(buttonsAfterPoll[1]).toBe(attach);
     expect(root.querySelector("#toggle-bot-cursor")).toBe(cursor);
+  });
+
+  it("warns when auto bind is only on localhost because Tailscale is off", async () => {
+    const current = snapshot({
+      connected: true,
+      installState: "connected",
+      nativeHostInstalled: true,
+      mcpUrl: "http://127.0.0.1:17374/mcp",
+      mcpHost: "127.0.0.1",
+      mcpHostSource: "localhost",
+      bindMode: "auto",
+      lastError: "",
+    });
+    const send = async (): Promise<UiSnapshot> => current;
+    const root = document.createElement("div");
+    document.body.append(root);
+    dispose = mountUi(root, { pollMs: 60_000, send });
+    await vi.waitFor(() => {
+      expect(root.textContent).toContain("MCP only on localhost — Tailscale is off.");
+    });
   });
 });

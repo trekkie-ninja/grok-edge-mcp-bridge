@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getConfigDir, getInstallDir } from "@grok-edge-mcp/shared/node";
 import { isBridgeHealthy } from "./health.js";
+import { isUserServiceInstalled, restartUserService, startUserService } from "./service.js";
 import { isPidAlive, readPid } from "./status.js";
 
 export function resolveBridgeEntry(): { command: string; args: string[] } {
@@ -62,11 +63,7 @@ export async function startBridgeDetached(): Promise<void> {
   child.unref();
 }
 
-export async function ensureBridgeRunning(configDir = getConfigDir(), timeoutMs = 8000): Promise<boolean> {
-  if (await isBridgeHealthy(configDir)) {
-    return true;
-  }
-  await startBridgeDetached();
+async function waitForHealth(configDir: string, timeoutMs: number): Promise<boolean> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (await isBridgeHealthy(configDir)) {
@@ -77,7 +74,39 @@ export async function ensureBridgeRunning(configDir = getConfigDir(), timeoutMs 
   return isBridgeHealthy(configDir);
 }
 
+export async function claimForegroundOwnership(configDir = getConfigDir()): Promise<void> {
+  if (await isBridgeHealthy(configDir)) {
+    await stopBridgeProcess(configDir);
+  }
+  const started = Date.now();
+  while (Date.now() - started < 4000) {
+    if (!(await isBridgeHealthy(configDir))) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+export async function ensureBridgeRunning(configDir = getConfigDir(), timeoutMs = 8000): Promise<boolean> {
+  if (await isBridgeHealthy(configDir)) {
+    return true;
+  }
+
+  if (isUserServiceInstalled()) {
+    await startUserService();
+    return waitForHealth(configDir, timeoutMs);
+  }
+
+  await startBridgeDetached();
+  return waitForHealth(configDir, timeoutMs);
+}
+
 export async function restartBridge(configDir = getConfigDir()): Promise<boolean> {
+  if (isUserServiceInstalled()) {
+    await stopBridgeProcess(configDir);
+    await restartUserService();
+    return waitForHealth(configDir, 8000);
+  }
   await stopBridgeProcess(configDir);
   return ensureBridgeRunning(configDir);
 }

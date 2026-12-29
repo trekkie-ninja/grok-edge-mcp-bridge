@@ -71,6 +71,7 @@ export async function installBridge(options: InstallOptions = {}): Promise<{
     await cp(extensionSource, extensionDir, { recursive: true });
   }
 
+  await stopBridgeProcess();
   await loadOrCreateConfig();
 
   const launcher = await writeNativeHostLauncher({

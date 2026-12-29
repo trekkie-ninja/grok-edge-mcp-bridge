@@ -40,6 +40,7 @@ const defaultState = (): ExtensionState => ({
   wsPort: WS_DEFAULT_PORT,
   mcpPort: MCP_DEFAULT_PORT,
   mcpHost: "",
+  mcpHostSource: "unknown",
 });
 
 let state: ExtensionState = defaultState();
@@ -639,6 +640,7 @@ async function refreshNativeStatus(): Promise<boolean> {
     state.mcpPort = response.status.mcpPort;
     state.mcpHost = response.status.mcpHost;
     state.bindMode = response.status.bindMode;
+    state.mcpHostSource = response.status.mcpHostSource ?? "unknown";
     state.wsUrl = response.status.wsUrl;
   }
   return Boolean(response.status?.running);
@@ -658,6 +660,7 @@ async function pairFromNativeHost(): Promise<boolean> {
   state.mcpPort = response.pairing.mcpPort;
   state.mcpHost = response.pairing.mcpHost;
   state.bindMode = response.pairing.bindMode;
+  state.mcpHostSource = response.pairing.mcpHostSource ?? response.status?.mcpHostSource ?? "unknown";
   await saveState();
   return true;
 }

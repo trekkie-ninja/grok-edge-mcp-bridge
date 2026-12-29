@@ -4,7 +4,6 @@ import { loadOrCreateConfig, saveConfig, type BindMode } from "./config.js";
 import { ensureBridgeRunning, restartBridge } from "./daemon.js";
 import { decodeNativeMessages, encodeNativeMessage } from "./native-messaging.js";
 import { getPairingInfo, getPublicStatus, updateBridgeSettings } from "./pairing.js";
-import { startUserService } from "./service.js";
 
 interface NativeRequest {
   id?: string;
@@ -27,13 +26,11 @@ async function handle(request: NativeRequest): Promise<void> {
   const type = request.type ?? "status";
   try {
     if (type === "status" || type === "hello") {
-      await startUserService().catch(() => false);
       await ensureBridgeRunning(undefined, 4000);
       reply(request.id, { status: await getPublicStatus() });
       return;
     }
     if (type === "ensure_running" || type === "start") {
-      await startUserService().catch(() => false);
       const running = await ensureBridgeRunning();
       reply(request.id, { running, status: await getPublicStatus() });
       return;

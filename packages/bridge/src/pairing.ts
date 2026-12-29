@@ -13,6 +13,7 @@ export interface PairingInfo {
   wsPort: number;
   bindMode: BindMode;
   preferTailscale: boolean;
+  mcpHostSource: PublicBridgeStatus["mcpHostSource"];
   version: string;
 }
 
@@ -61,6 +62,7 @@ export async function getPairingInfo(configDir?: string): Promise<PairingInfo> {
     wsPort,
     bindMode: config.bindMode,
     preferTailscale: config.preferTailscale,
+    mcpHostSource: status?.mcpHostSource ?? mcp.source,
     version: PRODUCT_VERSION,
   };
 }

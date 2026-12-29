@@ -46,10 +46,12 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=${paths.installDir}
-ExecStart="${paths.nodePath}" "${paths.cliPath}" start
+ExecStart="${paths.nodePath}" "${paths.cliPath}" start --managed
 Restart=always
 RestartSec=2
+KillMode=control-group
 Environment=NODE_ENV=production
+Environment=GROK_EDGE_MCP_MANAGED=1
 
 [Install]
 WantedBy=default.target
@@ -68,6 +70,7 @@ export function renderLaunchdPlist(paths: ServicePaths): string {
     <string>${paths.nodePath}</string>
     <string>${paths.cliPath}</string>
     <string>start</string>
+    <string>--managed</string>
   </array>
   <key>WorkingDirectory</key>
   <string>${paths.installDir}</string>
@@ -75,6 +78,11 @@ export function renderLaunchdPlist(paths: ServicePaths): string {
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>GROK_EDGE_MCP_MANAGED</key>
+    <string>1</string>
+  </dict>
 </dict>
 </plist>
 `;
@@ -85,7 +93,7 @@ export function renderLinuxAutostart(paths: ServicePaths): string {
 Type=Application
 Name=${PRODUCT_DISPLAY_NAME}
 Comment=Keep the local Edge MCP bridge running
-Exec="${paths.nodePath}" "${paths.cliPath}" ensure
+Exec="${paths.nodePath}" "${paths.cliPath}" ensure --managed
 X-GNOME-Autostart-enabled=true
 `;
 }
@@ -95,14 +103,18 @@ export async function installUserService(paths: ServicePaths = defaultServicePat
     const unit = systemdUnitPath();
     await mkdir(path.dirname(unit), { recursive: true });
     await writeFile(unit, renderSystemdUnit(paths), "utf8");
-    const autostart = linuxAutostartPath();
-    await mkdir(path.dirname(autostart), { recursive: true });
-    await writeFile(autostart, renderLinuxAutostart(paths), "utf8");
     const reload = run("systemctl", ["--user", "daemon-reload"]);
     if (reload.ok) {
+      const autostart = linuxAutostartPath();
+      if (existsSync(autostart)) {
+        await unlink(autostart);
+      }
       run("systemctl", ["--user", "enable", "--now", `${SERVICE_NAME}.service`]);
       return "systemd-user";
     }
+    const autostart = linuxAutostartPath();
+    await mkdir(path.dirname(autostart), { recursive: true });
+    await writeFile(autostart, renderLinuxAutostart(paths), "utf8");
     return "xdg-autostart";
   }
 
@@ -115,7 +127,7 @@ export async function installUserService(paths: ServicePaths = defaultServicePat
     return "launchd";
   }
 
-  const command = `"${paths.nodePath}" "${paths.cliPath}" start`;
+  const command = `"${paths.nodePath}" "${paths.cliPath}" start --managed`;
   run("schtasks", [
     "/Create",
     "/TN",
@@ -160,13 +172,63 @@ export async function uninstallUserService(): Promise<void> {
   run("schtasks", ["/Delete", "/TN", WINDOWS_TASK_NAME, "/F"]);
 }
 
-export async function startUserService(): Promise<boolean> {
+export function isUserServiceInstalled(): boolean {
   if (process.platform === "linux") {
-    return run("systemctl", ["--user", "start", `${SERVICE_NAME}.service`]).ok;
+    return existsSync(systemdUnitPath());
   }
   if (process.platform === "darwin") {
+    return existsSync(launchdPlistPath());
+  }
+  return run("schtasks", ["/Query", "/TN", WINDOWS_TASK_NAME]).ok;
+}
+
+export async function startUserService(): Promise<boolean> {
+  if (process.platform === "linux") {
+    if (existsSync(systemdUnitPath())) {
+      return run("systemctl", ["--user", "start", `${SERVICE_NAME}.service`]).ok;
+    }
+    return false;
+  }
+  if (process.platform === "darwin") {
+    if (!existsSync(launchdPlistPath())) {
+      return false;
+    }
     return run("launchctl", ["start", LAUNCHD_LABEL]).ok;
   }
+  return run("schtasks", ["/Run", "/TN", WINDOWS_TASK_NAME]).ok;
+}
+
+export async function stopUserService(): Promise<boolean> {
+  if (process.platform === "linux") {
+    if (!existsSync(systemdUnitPath())) {
+      return false;
+    }
+    return run("systemctl", ["--user", "stop", `${SERVICE_NAME}.service`]).ok;
+  }
+  if (process.platform === "darwin") {
+    if (!existsSync(launchdPlistPath())) {
+      return false;
+    }
+    return run("launchctl", ["stop", LAUNCHD_LABEL]).ok;
+  }
+  return run("schtasks", ["/End", "/TN", WINDOWS_TASK_NAME]).ok;
+}
+
+export async function restartUserService(): Promise<boolean> {
+  if (process.platform === "linux") {
+    if (!existsSync(systemdUnitPath())) {
+      return false;
+    }
+    return run("systemctl", ["--user", "restart", `${SERVICE_NAME}.service`]).ok;
+  }
+  if (process.platform === "darwin") {
+    if (!existsSync(launchdPlistPath())) {
+      return false;
+    }
+    run("launchctl", ["stop", LAUNCHD_LABEL]);
+    return run("launchctl", ["start", LAUNCHD_LABEL]).ok;
+  }
+  run("schtasks", ["/End", "/TN", WINDOWS_TASK_NAME]);
   return run("schtasks", ["/Run", "/TN", WINDOWS_TASK_NAME]).ok;
 }
 
