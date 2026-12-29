@@ -26,6 +26,7 @@ describe("bot cursor overlay", () => {
     expect(actionLabelForTool("scroll")).toBe("Scrolling");
     expect(actionLabelForTool("press_key")).toBe("Pressing key");
     expect(actionLabelForTool("wait_for")).toBe("Waiting");
+    expect(actionLabelForTool("navigate_tab")).toBe("Navigating");
   });
 
   it("mounts a non-interactive shadow overlay and moves to the target center", async () => {
@@ -43,8 +44,12 @@ describe("bot cursor overlay", () => {
     expect(host?.style.pointerEvents).toBe("none");
     expect(host?.style.userSelect).toBe("none");
     expect(host?.shadowRoot).not.toBeNull();
-    expect(host?.shadowRoot?.querySelector(".label")?.textContent).toBe("Clicking");
+    expect(host?.shadowRoot?.querySelector(".label")?.textContent).toBe("Watching");
     expect(host?.shadowRoot?.querySelector(".pill svg")).not.toBeNull();
+    expect(host?.shadowRoot?.querySelector(".banner")?.classList.contains("active")).toBe(true);
+    expect(host?.shadowRoot?.querySelector(".glow")?.classList.contains("active")).toBe(true);
+    expect(host?.shadowRoot?.querySelector(".pointer svg")).not.toBeNull();
+    expect((host?.shadowRoot?.querySelector(".pointer") as HTMLElement | null)?.style.width || "68px").toBeTruthy();
     expect(point).toEqual(elementCenter(button));
     expect(host?.shadowRoot?.querySelector(".cursor")?.getAttribute("style")).toContain("translate3d(90px, 90px, 0)");
   });
@@ -66,8 +71,23 @@ describe("bot cursor overlay", () => {
       value: () => ({ matches: true }),
     });
     const started = Date.now();
-    await showBotCursor({ label: "Reading" });
-    await showBotCursor({ label: "Typing", selector: "body" });
+    await showBotCursor({ label: "Reading", motion: "scan" });
+    await showBotCursor({ label: "Typing", selector: "body", motion: "type" });
     expect(Date.now() - started).toBeLessThan(200);
+  });
+
+  it("stays visible in a watching state until the idle timeout", async () => {
+    vi.useFakeTimers();
+    const pending = showBotCursor({ label: "Reading", idleMs: 18000 });
+    await vi.advanceTimersByTimeAsync(800);
+    await pending;
+    const host = getBotCursorHost();
+    expect(host?.shadowRoot?.querySelector(".label")?.textContent).toBe("Watching");
+    expect(host?.shadowRoot?.querySelector(".cursor")?.classList.contains("idle")).toBe(false);
+    expect(host?.shadowRoot?.querySelector(".banner")?.classList.contains("active")).toBe(true);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(host?.shadowRoot?.querySelector(".cursor")?.classList.contains("idle")).toBe(false);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(host?.shadowRoot?.querySelector(".cursor")?.classList.contains("idle")).toBe(true);
   });
 });

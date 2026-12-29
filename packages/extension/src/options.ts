@@ -123,6 +123,78 @@ function render(current: UiSnapshot): void {
     }).then(render);
   });
 
+  const cursorCard = el("section", "card");
+  const cursorToggle = el("input");
+  cursorToggle.type = "checkbox";
+  cursorToggle.id = "settings-bot-cursor";
+  cursorToggle.checked = current.state.showBotCursor;
+  const cursorSize = el("select");
+  cursorSize.id = "settings-bot-cursor-size";
+  for (const [value, label] of [
+    ["large", "Large"],
+    ["medium", "Medium"],
+    ["small", "Small"],
+  ] as Array<["small" | "medium" | "large", string]>) {
+    const option = el("option", "", label);
+    option.value = value;
+    cursorSize.append(option);
+  }
+  cursorSize.value = current.state.botCursorSize;
+  const idleTimeout = el("select");
+  idleTimeout.id = "settings-bot-cursor-idle";
+  for (const [value, label] of [
+    ["10000", "10 seconds"],
+    ["15000", "15 seconds"],
+    ["18000", "18 seconds"],
+    ["20000", "20 seconds"],
+    ["30000", "30 seconds"],
+  ] as Array<[string, string]>) {
+    const option = el("option", "", label);
+    option.value = value;
+    idleTimeout.append(option);
+  }
+  idleTimeout.value = String(current.state.botCursorIdleMs);
+  cursorToggle.addEventListener("change", () => {
+    void send({ type: "set_bot_cursor", enabled: cursorToggle.checked }).then(render);
+  });
+  cursorSize.addEventListener("change", () => {
+    void send({ type: "set_bot_cursor_size", size: cursorSize.value }).then(render);
+  });
+  idleTimeout.addEventListener("change", () => {
+    void send({ type: "set_bot_cursor_idle_ms", idleMs: Number(idleTimeout.value) }).then(render);
+  });
+  const cursorLabel = el("label", "row");
+  cursorLabel.append(cursorToggle, document.createTextNode(" Show animated bot cursor"));
+  cursorCard.append(
+    el("h2", "", "Agent cursor"),
+    el("p", "muted", "The cursor, banner, and page glow show when a remote assistant is driving an attached tab."),
+    cursorLabel,
+    el("label", "muted", "Cursor size"),
+    cursorSize,
+    el("label", "muted", "Hide cursor after idle"),
+    idleTimeout,
+  );
+
+  const borderCard = el("section", "card");
+  const borderToggle = el("input");
+  borderToggle.type = "checkbox";
+  borderToggle.id = "settings-attach-border";
+  borderToggle.checked = current.state.showAttachBorder;
+  borderToggle.addEventListener("change", () => {
+    void send({ type: "set_attach_border", enabled: borderToggle.checked }).then(render);
+  });
+  const borderLabel = el("label", "row");
+  borderLabel.append(borderToggle, document.createTextNode(" Show attached-tab border"));
+  borderCard.append(
+    el("h2", "", "Attached tab border"),
+    el(
+      "p",
+      "muted",
+      "A thin border stays around an attached tab. It pulses while the assistant is working. The Grok Edge MCP attached badge stays in the corner.",
+    ),
+    borderLabel,
+  );
+
   const install = el("section", "card");
   install.append(
     el("h2", "", "Install and uninstall"),
@@ -133,7 +205,7 @@ function render(current: UiSnapshot): void {
     ),
   );
 
-  root.replaceChildren(header, status, tokenCard, form, install);
+  root.replaceChildren(header, status, tokenCard, form, cursorCard, borderCard, install);
 }
 
 if (root) {

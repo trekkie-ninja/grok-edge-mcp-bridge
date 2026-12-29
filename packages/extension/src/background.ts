@@ -30,7 +30,10 @@ const defaultState = (): ExtensionState => ({
   globalGuards: { readOnly: true, noSubmit: true },
   tabOverrides: {},
   showPageIndicator: true,
+  showAttachBorder: true,
   showBotCursor: true,
+  botCursorSize: "large",
+  botCursorIdleMs: 18000,
   recentAudit: [],
   installState: "connecting",
   nativeHostInstalled: false,
@@ -169,9 +172,18 @@ async function injectHelpers(tabId: number): Promise<void> {
         banner.textContent = "Grok Edge MCP attached";
         banner.setAttribute(
           "style",
-          "position:fixed;z-index:2147483647;right:12px;bottom:12px;background:#0f766e;color:#fff;font:12px/1.4 sans-serif;padding:6px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25);",
+          "position:fixed;z-index:2147483647;right:12px;bottom:12px;background:#0f766e;color:#fff;font:12px/1.4 sans-serif;padding:6px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;",
         );
         document.documentElement.appendChild(banner);
+      },
+    });
+  }
+  if (state.showAttachBorder) {
+    await executeScriptSafe({
+      target: { tabId },
+      func: () => {
+        const api = (globalThis as unknown as { grokEdgeMcp?: { showAttachFrame?: () => void } }).grokEdgeMcp;
+        api?.showAttachFrame?.();
       },
     });
   }
@@ -182,9 +194,13 @@ async function removeIndicator(tabId: number): Promise<void> {
     target: { tabId },
     func: () => {
       document.getElementById("grok-edge-mcp-indicator")?.remove();
-      const api = (globalThis as unknown as { grokEdgeMcp?: { removeBotCursor?: () => void } }).grokEdgeMcp;
+      const api = (globalThis as unknown as {
+        grokEdgeMcp?: { removeBotCursor?: () => void; removeAttachFrame?: () => void };
+      }).grokEdgeMcp;
       api?.removeBotCursor?.();
+      api?.removeAttachFrame?.();
       document.getElementById("grok-edge-mcp-cursor-root")?.remove();
+      document.getElementById("grok-edge-mcp-attach-frame")?.remove();
     },
   });
 }
@@ -212,6 +228,27 @@ function actionLabelForTool(tool: string): string {
   }
 }
 
+const pendingNavigateCursor = new Set<number>();
+
+function motionForTool(tool: string): string {
+  switch (tool) {
+    case "click":
+      return "click";
+    case "type_text":
+      return "type";
+    case "scroll":
+      return "scroll";
+    case "get_page_text":
+    case "get_page_snapshot":
+    case "screenshot_tab":
+    case "get_console_errors":
+    case "get_tab_info":
+      return "scan";
+    default:
+      return "glide";
+  }
+}
+
 async function showTabCursor(
   tabId: number,
   tool: string,
@@ -223,7 +260,15 @@ async function showTabCursor(
   try {
     await executeInTab(
       tabId,
-      (label: string, ref: string | null, selector: string | null, click: boolean) => {
+      (
+        label: string,
+        ref: string | null,
+        selector: string | null,
+        click: boolean,
+        size: string,
+        motion: string,
+        idleMs: number,
+      ) => {
         const api = (globalThis as unknown as {
           grokEdgeMcp?: {
             showBotCursor?: (options: {
@@ -231,12 +276,23 @@ async function showTabCursor(
               ref?: string | null;
               selector?: string | null;
               click?: boolean | null;
+              size?: string | null;
+              motion?: string | null;
+              idleMs?: number | null;
             }) => Promise<unknown>;
           };
         }).grokEdgeMcp;
-        return api?.showBotCursor?.({ label, ref, selector, click }) ?? Promise.resolve();
+        return api?.showBotCursor?.({ label, ref, selector, click, size, motion, idleMs }) ?? Promise.resolve();
       },
-      [actionLabelForTool(tool), optionalScriptString(target?.ref), optionalScriptString(target?.selector), Boolean(target?.click)],
+      [
+        actionLabelForTool(tool),
+        optionalScriptString(target?.ref),
+        optionalScriptString(target?.selector),
+        Boolean(target?.click),
+        state.botCursorSize,
+        motionForTool(tool),
+        state.botCursorIdleMs,
+      ],
     );
   } catch {
     // Overlay is best-effort and must never block the underlying tool.
@@ -247,7 +303,7 @@ async function removeCursorsFromAttachedTabs(): Promise<void> {
   for (const tabId of state.attachedTabIds) {
     try {
       await removeIndicator(tabId);
-      if (state.showPageIndicator && (await canScriptTab(tabId))) {
+      if ((state.showPageIndicator || state.showAttachBorder) && (await canScriptTab(tabId))) {
         await injectHelpers(tabId);
       }
     } catch {
@@ -332,7 +388,7 @@ export async function runTool(tool: string, args: Record<string, unknown>): Prom
     selector: optionalScriptString(args.selector),
     click: tool === "click",
   };
-  if (tool !== "describe_click_target" && tool !== "get_tab_info" && tool !== "focus_tab") {
+  if (tool !== "describe_click_target") {
     await showTabCursor(tabId, tool, cursorTarget);
   }
 
@@ -399,6 +455,7 @@ export async function runTool(tool: string, args: Record<string, unknown>): Prom
       });
     case "navigate_tab": {
       const url = String(args.url ?? "");
+      pendingNavigateCursor.add(tabId);
       await chrome.tabs.update(tabId, { url });
       return { tabId, url };
     }
@@ -817,12 +874,42 @@ export async function handleUi(request: UiRequest): Promise<UiSnapshot> {
       state.showPageIndicator = request.enabled;
       await saveState();
       break;
+    case "set_attach_border":
+      state.showAttachBorder = request.enabled;
+      await saveState();
+      for (const tabId of state.attachedTabIds) {
+        try {
+          if (!request.enabled) {
+            await executeScriptSafe({
+              target: { tabId },
+              func: () => {
+                const api = (globalThis as unknown as { grokEdgeMcp?: { removeAttachFrame?: () => void } }).grokEdgeMcp;
+                api?.removeAttachFrame?.();
+                document.getElementById("grok-edge-mcp-attach-frame")?.remove();
+              },
+            });
+          } else if (await canScriptTab(tabId)) {
+            await injectHelpers(tabId);
+          }
+        } catch {
+          // Restricted or closed tabs must not block the border toggle.
+        }
+      }
+      break;
     case "set_bot_cursor":
       state.showBotCursor = request.enabled;
       await saveState();
       if (!request.enabled) {
         await removeCursorsFromAttachedTabs();
       }
+      break;
+    case "set_bot_cursor_size":
+      state.botCursorSize = request.size;
+      await saveState();
+      break;
+    case "set_bot_cursor_idle_ms":
+      state.botCursorIdleMs = Math.min(60000, Math.max(5000, Math.round(request.idleMs)));
+      await saveState();
       break;
     case "reconnect":
       await ensureBridgeAndPair();
@@ -911,6 +998,10 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
       try {
         if (await canScriptTab(tabId)) {
           await injectHelpers(tabId);
+          if (pendingNavigateCursor.has(tabId)) {
+            pendingNavigateCursor.delete(tabId);
+            await showTabCursor(tabId, "navigate_tab");
+          }
         }
       } catch {
         // Restricted, discarded, or closed tabs must never crash the service worker.

@@ -19,7 +19,10 @@ export interface ExtensionState {
   globalGuards: GuardrailState;
   tabOverrides: Record<string, TabOverride>;
   showPageIndicator: boolean;
+  showAttachBorder: boolean;
   showBotCursor: boolean;
+  botCursorSize: "small" | "medium" | "large";
+  botCursorIdleMs: number;
   recentAudit: AuditEntry[];
   installState: BridgeInstallState;
   nativeHostInstalled: boolean;
@@ -57,7 +60,10 @@ export type UiRequest =
   | { type: "set_global_guards"; readOnly: boolean; noSubmit: boolean }
   | { type: "set_tab_override"; tabId: number; readOnly?: boolean; noSubmit?: boolean }
   | { type: "set_page_indicator"; enabled: boolean }
+  | { type: "set_attach_border"; enabled: boolean }
   | { type: "set_bot_cursor"; enabled: boolean }
+  | { type: "set_bot_cursor_size"; size: "small" | "medium" | "large" }
+  | { type: "set_bot_cursor_idle_ms"; idleMs: number }
   | { type: "reconnect" }
   | { type: "start_bridge" }
   | { type: "open_options" }

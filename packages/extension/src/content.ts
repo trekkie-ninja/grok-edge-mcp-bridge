@@ -1,4 +1,5 @@
-import { hideBotCursor, removeBotCursor, showBotCursor } from "./bot-cursor.js";
+import { removeAttachFrame, setAttachFrameActive, showAttachFrame } from "./attach-frame.js";
+import { hideBotCursor, motionForTool, removeBotCursor, showBotCursor } from "./bot-cursor.js";
 import {
   clickElement,
   collectSnapshot,
@@ -54,6 +55,10 @@ if (!(globalThis as unknown as { grokEdgeMcpInstalled?: boolean }).grokEdgeMcpIn
     showBotCursor,
     hideBotCursor,
     removeBotCursor,
+    motionForTool,
+    showAttachFrame,
+    setAttachFrameActive,
+    removeAttachFrame,
     consoleErrors,
   };
 }
