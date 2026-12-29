@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "eb152127a492533ce836089a5466d38744daaae3",
+  "include-component-in-tag": false,
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "grok-edge-mcp-bridge",
+      "changelog-path": "CHANGELOG.md",
+      "extra-files": [
+        "packages/shared/package.json",
+        "packages/bridge/package.json",
+        "packages/extension/package.json",
+        {
+          "type": "json",
+          "path": "packages/extension/src/manifest.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "generic",
+          "path": "packages/shared/src/constants.ts"
+        }
+      ]
+    }
+  }
+}

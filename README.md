@@ -166,6 +166,18 @@ CI runs the same commands on Ubuntu, macOS, and Windows.
 
 The old foreground command `node packages/bridge/dist/cli.js start` still works for debugging. It is not required for normal use.
 
+## Releases
+
+Releases are automated with the [Release Please GitHub App](https://github.com/apps/release-please). Install the app on the `trekkie-ninja` organization and grant it access to this repository. After Conventional Commits land on `main`, the app opens or updates a release PR that bumps:
+
+- the root and workspace `package.json` versions
+- `packages/extension/src/manifest.json`
+- `PRODUCT_VERSION` in `packages/shared/src/constants.ts`
+
+Merging that release PR tags the version and publishes a GitHub Release. A separate workflow then runs `yarn build` and attaches `dist/grok-edge-mcp-bridge-extension-<version>.zip`.
+
+No GitHub Actions setting for creating pull requests is required, and no personal access token or app-token secret is required. The app opens the release PR and creates the release.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

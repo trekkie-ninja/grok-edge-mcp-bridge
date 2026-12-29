@@ -21,9 +21,14 @@ Use Node.js 20 or newer and Yarn 4 via Corepack. The repo pins Yarn 4.19.0. The 
 
 1. Create a branch from `main`.
 2. Keep changes focused and typed (`strict` TypeScript).
-3. Add or update tests for security-sensitive behavior: token checks, tab isolation, and guardrails.
-4. Run `yarn npm audit --all --recursive --severity high`, `yarn lint`, `yarn typecheck`, `yarn build`, and `yarn test`.
-5. Describe the user-visible effect and any security implications.
+3. Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages and the PR title, for example `feat(extension): ...`, `fix(bridge): ...`, `ci: ...`, `docs: ...`, `test: ...`, `refactor: ...`, or `chore(deps): ...`. Mark breaking changes with `!` or a `BREAKING CHANGE:` footer.
+4. Add or update tests for security-sensitive behavior: token checks, tab isolation, and guardrails.
+5. Run `yarn npm audit --all --recursive --severity high`, `yarn lint`, `yarn typecheck`, `yarn build`, and `yarn test`.
+6. Describe the user-visible effect and any security implications.
+
+## Releases
+
+The Release Please GitHub App opens release PRs from Conventional Commits on `main`. Install the app on the `trekkie-ninja` organization and grant it this repository. No GitHub Actions pull-request setting and no token secret are required.
 
 ## Design constraints
 
