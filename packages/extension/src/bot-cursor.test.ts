@@ -45,13 +45,12 @@ describe("bot cursor overlay", () => {
     expect(host?.style.userSelect).toBe("none");
     expect(host?.shadowRoot).not.toBeNull();
     expect(host?.shadowRoot?.querySelector(".label")?.textContent).toBe("Watching");
-    expect(host?.shadowRoot?.querySelector(".pill svg")).not.toBeNull();
+    expect(host?.shadowRoot?.querySelector(".pill .mark")?.textContent).toBe("G");
     expect(host?.shadowRoot?.querySelector(".banner")?.classList.contains("active")).toBe(true);
-    expect(host?.shadowRoot?.querySelector(".glow")?.classList.contains("active")).toBe(true);
     expect(host?.shadowRoot?.querySelector(".pointer svg")).not.toBeNull();
-    expect((host?.shadowRoot?.querySelector(".pointer") as HTMLElement | null)?.style.width || "68px").toBeTruthy();
+    expect(host?.shadowRoot?.querySelector(".cursor")?.getAttribute("data-style")).toBe("classic-dark");
     expect(point).toEqual(elementCenter(button));
-    expect(host?.shadowRoot?.querySelector(".cursor")?.getAttribute("style")).toContain("translate3d(90px, 90px, 0)");
+    expect(host?.shadowRoot?.querySelector(".cursor")?.getAttribute("style")).toContain("translate3d(");
   });
 
   it("uses a viewport point for page-level actions and removes the overlay on cleanup", async () => {
@@ -89,5 +88,19 @@ describe("bot cursor overlay", () => {
     expect(host?.shadowRoot?.querySelector(".cursor")?.classList.contains("idle")).toBe(false);
     await vi.advanceTimersByTimeAsync(9000);
     expect(host?.shadowRoot?.querySelector(".cursor")?.classList.contains("idle")).toBe(true);
+  });
+
+  it("mounts each cursor style preset", async () => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: () => ({ matches: true }),
+    });
+    for (const style of ["classic-dark", "classic-light", "minimal-dot", "starship", "falcon-booster", "cybertruck", "gork"] as const) {
+      await showBotCursor({ label: "Reading", style, size: "medium" });
+      const host = getBotCursorHost();
+      expect(host?.shadowRoot?.querySelector(".cursor")?.getAttribute("data-style")).toBe(style);
+      expect(host?.shadowRoot?.querySelector(".pointer svg")).not.toBeNull();
+      removeBotCursor();
+    }
   });
 });

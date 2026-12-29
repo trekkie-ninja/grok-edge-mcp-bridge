@@ -33,6 +33,7 @@ const defaultState = (): ExtensionState => ({
   showAttachBorder: true,
   showBotCursor: true,
   botCursorSize: "large",
+  botCursorStyle: "classic-dark",
   botCursorIdleMs: 18000,
   recentAudit: [],
   installState: "connecting",
@@ -266,6 +267,7 @@ async function showTabCursor(
         selector: string | null,
         click: boolean,
         size: string,
+        style: string,
         motion: string,
         idleMs: number,
       ) => {
@@ -277,12 +279,13 @@ async function showTabCursor(
               selector?: string | null;
               click?: boolean | null;
               size?: string | null;
+              style?: string | null;
               motion?: string | null;
               idleMs?: number | null;
             }) => Promise<unknown>;
           };
         }).grokEdgeMcp;
-        return api?.showBotCursor?.({ label, ref, selector, click, size, motion, idleMs }) ?? Promise.resolve();
+        return api?.showBotCursor?.({ label, ref, selector, click, size, style, motion, idleMs }) ?? Promise.resolve();
       },
       [
         actionLabelForTool(tool),
@@ -290,6 +293,7 @@ async function showTabCursor(
         optionalScriptString(target?.selector),
         Boolean(target?.click),
         state.botCursorSize,
+        state.botCursorStyle,
         motionForTool(tool),
         state.botCursorIdleMs,
       ],
@@ -484,6 +488,9 @@ export async function runTool(tool: string, args: Record<string, unknown>): Prom
         },
         [ref, selector],
       );
+      if (!target || typeof target !== "object") {
+        throw new Error(selector ? `No element matched selector ${selector}` : "No element matched the given ref or selector.");
+      }
       const clickDecision = evaluateClickGuardrails(guards, target);
       if (!clickDecision.allowed) {
         throw new Error(clickDecision.reason);
@@ -905,6 +912,10 @@ export async function handleUi(request: UiRequest): Promise<UiSnapshot> {
       break;
     case "set_bot_cursor_size":
       state.botCursorSize = request.size;
+      await saveState();
+      break;
+    case "set_bot_cursor_style":
+      state.botCursorStyle = request.style;
       await saveState();
       break;
     case "set_bot_cursor_idle_ms":

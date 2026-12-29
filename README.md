@@ -34,7 +34,7 @@ A native messaging host alone would stop when Edge exits, so a remote assistant 
 ## Security model
 
 1. **Per-tab opt-in.** Unattached tabs, including their URLs, titles, DOM, and screenshots, are invisible to the bridge and MCP clients.
-2. **Visible attachment.** Attached tabs get a toolbar badge (`ON`), an optional page indicator, an optional thin viewport border, and an optional animated Grok Bot cursor while a tool is reading or driving the tab. The border pulses while the assistant is working and stays subtle while the tab is only attached. **Detach** and **Detach all (kill switch)** are one click away.
+2. **Visible attachment.** Attached tabs get a toolbar badge (`ON`), an optional page indicator, an optional thin viewport border, and an optional animated Grok Bot cursor while a tool is reading or driving the tab. Settings include cursor size and style presets, with a live preview. The border pulses while the assistant is working and stays subtle while the tab is only attached. **Detach** and **Detach all (kill switch)** are one click away.
 3. **Read-only.** Global toggle plus per-tab override. Mutating tools (`click`, `type_text`, `select_option`, `press_key`, `navigate_tab`) are rejected on both the bridge and the extension. Observation tools remain available, including `scroll` and `wait_for`.
 4. **No-submit.** When interaction is enabled, form submissions and clicks on submit controls are blocked unless you disable the guard for that tab.
 5. **Local audit log.** Every MCP tool call is recorded with timestamp, tool, tab ID/origin, and allow/block reason. Recent activity is pushed to the extension UI. The full log lives in the config directory as `audit.log`.

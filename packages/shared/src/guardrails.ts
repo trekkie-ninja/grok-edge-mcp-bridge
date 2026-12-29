@@ -48,7 +48,10 @@ export function evaluateToolGuardrails(tool: string, state: GuardrailState): Gua
   return { allowed: true, reason: "allowed" };
 }
 
-export function isSubmitControl(target: ClickTargetInfo): boolean {
+export function isSubmitControl(target: ClickTargetInfo | null | undefined): boolean {
+  if (!target) {
+    return false;
+  }
   const tag = (target.tagName ?? "").toLowerCase();
   const type = (target.type ?? "").toLowerCase();
   const role = (target.role ?? "").toLowerCase();

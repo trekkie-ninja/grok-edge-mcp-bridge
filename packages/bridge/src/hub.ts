@@ -172,6 +172,13 @@ export class ExtensionHub {
           role?: string;
           text?: string;
         };
+        if (!target || typeof target !== "object") {
+          const selector = typeof args.selector === "string" ? args.selector : "";
+          const message = selector
+            ? `No element matched selector ${selector}`
+            : "No element matched the given ref or selector.";
+          return finish(false, message, undefined, new Error(message));
+        }
         const clickDecision = evaluateClickGuardrails(effectiveGuards, target);
         if (!clickDecision.allowed) {
           return finish(false, clickDecision.reason, undefined, new Error(clickDecision.reason));

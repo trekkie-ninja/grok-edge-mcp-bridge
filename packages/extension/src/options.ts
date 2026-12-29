@@ -1,3 +1,4 @@
+import { CURSOR_STYLES, cursorMarkup, normalizeCursorStyle } from "./cursor-art.js";
 import type { BindMode, UiSnapshot } from "./types.js";
 
 const root = document.getElementById("app");
@@ -140,6 +141,25 @@ function render(current: UiSnapshot): void {
     cursorSize.append(option);
   }
   cursorSize.value = current.state.botCursorSize;
+  const styleGrid = el("div", "cursor-style-grid");
+  styleGrid.id = "settings-bot-cursor-styles";
+  const livePreview = el("div", "cursor-live-preview");
+  livePreview.id = "settings-bot-cursor-preview";
+  const selectedStyle = normalizeCursorStyle(current.state.botCursorStyle);
+  for (const style of CURSOR_STYLES) {
+    const choice = el("button", style.id === selectedStyle ? "cursor-style selected" : "cursor-style");
+    choice.type = "button";
+    choice.dataset.style = style.id;
+    choice.setAttribute("aria-pressed", style.id === selectedStyle ? "true" : "false");
+    const art = el("span", "cursor-style-art");
+    art.innerHTML = cursorMarkup(style.id);
+    choice.append(art, el("span", "", style.label));
+    choice.addEventListener("click", () => {
+      void send({ type: "set_bot_cursor_style", style: style.id }).then(render);
+    });
+    styleGrid.append(choice);
+  }
+  livePreview.innerHTML = `<div class="cursor-live-stage">${cursorMarkup(selectedStyle)}<span class="cursor-live-pill"><span>G</span> Watching</span></div>`;
   const idleTimeout = el("select");
   idleTimeout.id = "settings-bot-cursor-idle";
   for (const [value, label] of [
@@ -167,10 +187,14 @@ function render(current: UiSnapshot): void {
   cursorLabel.append(cursorToggle, document.createTextNode(" Show animated bot cursor"));
   cursorCard.append(
     el("h2", "", "Agent cursor"),
-    el("p", "muted", "The cursor, banner, and page glow show when a remote assistant is driving an attached tab."),
+    el("p", "muted", "The cursor and banner show when a remote assistant is driving an attached tab."),
     cursorLabel,
     el("label", "muted", "Cursor size"),
     cursorSize,
+    el("label", "muted", "Cursor style"),
+    styleGrid,
+    el("label", "muted", "Live preview"),
+    livePreview,
     el("label", "muted", "Hide cursor after idle"),
     idleTimeout,
   );

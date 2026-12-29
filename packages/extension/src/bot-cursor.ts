@@ -1,10 +1,19 @@
 import { setAttachFrameActive } from "./attach-frame.js";
+import {
+  cursorMarkup,
+  cursorStyleInfo,
+  normalizeCursorStyle,
+  type BotCursorStyle,
+} from "./cursor-art.js";
+
+export type { BotCursorStyle };
+export { normalizeCursorStyle };
 
 export const BOT_CURSOR_HOST_ID = "grok-edge-mcp-cursor-root";
 export const BOT_CURSOR_IDLE_MS = 18000;
 export const BOT_CURSOR_IDLE_MIN_MS = 5000;
 export const BOT_CURSOR_IDLE_MAX_MS = 60000;
-export const BOT_CURSOR_GLIDE_MS = 720;
+export const BOT_CURSOR_GLIDE_MS = 640;
 
 export type BotCursorSize = "small" | "medium" | "large";
 
@@ -28,6 +37,7 @@ export interface BotCursorShowOptions {
   selector?: string | null;
   click?: boolean | null;
   size?: BotCursorSize | string | null;
+  style?: BotCursorStyle | string | null;
   motion?: BotCursorMotion | string | null;
   idleMs?: number | null;
 }
@@ -37,14 +47,10 @@ export interface CursorPoint {
   y: number;
 }
 
-const GROK_ICON_SVG = `<svg viewBox="0 0 512 512" aria-hidden="true"><path d="M115.612 0h280.776C459.975 0 512 52.026 512 115.612v278.416c0 63.587-52.025 115.613-115.612 115.613H115.612C52.026 509.641 0 457.615 0 394.028V115.612C0 52.026 52.026 0 115.612 0z"/><path fill="#fff" d="M213.235 306.019l178.976-180.002v.169l51.695-51.763c-.924 1.32-1.86 2.605-2.785 3.89-39.281 54.164-58.46 80.649-43.07 146.922l-.09-.101c10.61 45.11-.744 95.137-37.398 131.836-46.216 46.306-120.167 56.611-181.063 14.928l42.462-19.675c38.863 15.278 81.392 8.57 111.947-22.03 30.566-30.6 37.432-75.159 22.065-112.252-2.92-7.025-11.67-8.795-17.792-4.263l-124.947 92.341zm-25.786 22.437l-.033.034L68.094 435.217c7.565-10.429 16.957-20.294 26.327-30.149 26.428-27.803 52.653-55.359 36.654-94.302-21.422-52.112-8.952-113.177 30.724-152.898 41.243-41.254 101.98-51.661 152.706-30.758 11.23 4.172 21.016 10.114 28.638 15.639l-42.359 19.584c-39.44-16.563-84.629-5.299-112.207 22.313-37.298 37.308-44.84 102.003-1.128 143.81z"/></svg>`;
-
-const POINTER_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.2 2.6 19.4 13l-6.1 1.4 3.3 7.2-2.7 1.2-3.3-7.3L4.2 20.2z" fill="#ffffff" stroke="#042f2e" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
-
 const SIZE_PX: Record<BotCursorSize, number> = {
-  small: 36,
-  medium: 52,
-  large: 68,
+  small: 32,
+  medium: 44,
+  large: 64,
 };
 
 export function normalizeCursorSize(value: unknown): BotCursorSize {
@@ -120,6 +126,12 @@ export function pageLevelPoint(view: Window = window): CursorPoint {
   };
 }
 
+export function cursorHotspot(style: BotCursorStyle, size: BotCursorSize): CursorPoint {
+  const px = SIZE_PX[size];
+  const spot = cursorStyleInfo(style).hotspot;
+  return { x: Math.round(px * spot.x), y: Math.round(px * spot.y) };
+}
+
 function resolveCursorTarget(ref?: string | null, selector?: string | null): Element | null {
   if (ref) {
     const byRef = document.querySelector(`[data-grok-mcp-ref="${CSS.escape(ref)}"]`);
@@ -142,9 +154,9 @@ interface CursorDom {
   stage: HTMLElement;
   cursor: HTMLElement;
   label: HTMLElement;
+  pill: HTMLElement;
   ring: HTMLElement;
   ripple: HTMLElement;
-  glow: HTMLElement;
   banner: HTMLElement;
   scan: HTMLElement;
   typing: HTMLElement;
@@ -154,10 +166,11 @@ let lastPoint: CursorPoint | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 let currentDom: CursorDom | undefined;
 let currentSize: BotCursorSize = "large";
+let currentStyle: BotCursorStyle = "classic-dark";
 
 function overlayCss(reduced: boolean, size: BotCursorSize): string {
   const px = SIZE_PX[size];
-  const glide = reduced ? "none" : `transform ${BOT_CURSOR_GLIDE_MS}ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease`;
+  const glide = reduced ? "none" : `transform ${BOT_CURSOR_GLIDE_MS}ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease`;
   return `
     :host { all: initial; }
     .stage {
@@ -167,15 +180,6 @@ function overlayCss(reduced: boolean, size: BotCursorSize): string {
       user-select: none;
       z-index: 2147483647;
     }
-    .glow {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      box-shadow: inset 0 0 0 4px rgba(45, 212, 191, 0.95), inset 0 0 28px rgba(20, 184, 166, 0.55);
-      opacity: 0;
-      transition: ${reduced ? "none" : "opacity 180ms ease"};
-    }
-    .glow.active { opacity: 1; }
     .banner {
       position: fixed;
       top: 12px;
@@ -184,32 +188,28 @@ function overlayCss(reduced: boolean, size: BotCursorSize): string {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 8px 14px;
+      padding: 7px 12px;
       border-radius: 999px;
       background: rgba(2, 6, 23, 0.92);
       color: #f8fafc;
-      font: 600 15px/1.2 "Segoe UI", sans-serif;
-      border: 2px solid #5eead4;
-      box-shadow: 0 0 0 4px rgba(45, 212, 191, 0.28), 0 10px 28px rgba(0,0,0,.45);
+      font: 600 13px/1.2 "Segoe UI", sans-serif;
+      border: 1px solid #5eead4;
+      box-shadow: 0 8px 20px rgba(0,0,0,.28);
       opacity: 0;
       transition: ${reduced ? "none" : "opacity 180ms ease"};
       pointer-events: none;
     }
     .banner.active { opacity: 1; }
-    .banner svg { width: 20px; height: 20px; border-radius: 5px; display: block; }
     .scan {
       position: fixed;
       left: 0;
       right: 0;
-      height: 4px;
-      background: linear-gradient(90deg, transparent, #5eead4, #ffffff, #5eead4, transparent);
-      box-shadow: 0 0 16px 4px rgba(45, 212, 191, 0.85);
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #5eead4, transparent);
       opacity: 0;
       pointer-events: none;
     }
-    .scan.play {
-      animation: ${reduced ? "none" : "grok-scan 900ms ease-in-out"};
-    }
+    .scan.play { animation: ${reduced ? "none" : "grok-scan 800ms ease-in-out"}; }
     .cursor, .ring, .ripple, .typing {
       position: fixed;
       pointer-events: none;
@@ -220,67 +220,84 @@ function overlayCss(reduced: boolean, size: BotCursorSize): string {
       top: 0;
       display: flex;
       align-items: flex-start;
-      gap: 10px;
+      gap: 6px;
       transform: translate3d(0, 0, 0);
       transition: ${glide};
       opacity: 1;
-      filter: drop-shadow(0 0 2px #ffffff) drop-shadow(0 0 10px #2dd4bf) drop-shadow(0 8px 18px rgba(0,0,0,.55));
+      filter: drop-shadow(0 1px 1px rgba(15, 23, 42, 0.35)) drop-shadow(0 4px 8px rgba(15, 23, 42, 0.22));
     }
     .cursor.idle { opacity: 0; }
-    .cursor.press .pointer { transform: scale(0.86); }
+    .cursor.press .pointer { transform: scale(0.94); }
     .pointer {
       width: ${px}px;
       height: ${px}px;
+      transform-origin: 20% 15%;
       transition: ${reduced ? "none" : "transform 120ms ease"};
     }
-    .pointer svg { display: block; width: ${px}px; height: ${px}px; }
+    .pointer svg { display: block; width: ${px}px; height: ${px}px; overflow: visible; }
+    .flame { opacity: 0; }
+    .cursor.gliding .flame { opacity: ${reduced ? 0 : 1}; }
+    .cursor.settle .pointer { animation: ${reduced ? "none" : "starship-settle 420ms ease"}; }
+    .leg { transform-box: fill-box; transform-origin: top center; transition: ${reduced ? "none" : "transform 280ms ease"}; }
+    .cursor.landed .leg-left { transform: rotate(-38deg); }
+    .cursor.landed .leg-right { transform: rotate(38deg); }
+    .lightbar { filter: drop-shadow(0 0 2px #5eead4); }
+    .cursor.reading .eye { animation: ${reduced ? "none" : "gork-wiggle 700ms ease-in-out infinite"}; }
+    .cursor.watching .eye { animation: ${reduced ? "none" : "gork-blink 3.2s ease-in-out infinite"}; }
     .pill {
       display: flex;
       align-items: center;
-      gap: 8px;
-      margin-top: ${Math.round(px * 0.45)}px;
-      padding: 7px 12px 7px 7px;
+      gap: 5px;
+      margin-top: ${Math.round(px * 0.42)}px;
+      padding: 2px 7px 2px 5px;
       border-radius: 999px;
-      background: rgba(2, 6, 23, 0.94);
+      background: rgba(15, 23, 42, 0.88);
       color: #f8fafc;
-      font: 700 ${size === "small" ? 13 : 16}px/1.2 "Segoe UI", sans-serif;
-      border: 2px solid #5eead4;
-      box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.35), 0 10px 24px rgba(0,0,0,.4);
+      font: 600 11px/1.2 "Segoe UI", sans-serif;
+      border: 1px solid rgba(94, 234, 212, 0.85);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
     }
-    .pill svg { width: 20px; height: 20px; border-radius: 5px; display: block; }
+    .pill.live { animation: ${reduced ? "none" : "label-shimmer 2.2s ease-in-out infinite"}; }
+    .mark {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      background: #0f766e;
+      color: #ecfeff;
+      font: 700 8px/1 "Segoe UI", sans-serif;
+    }
     .label { white-space: nowrap; }
     .ring {
-      border: 3px solid #5eead4;
-      border-radius: 10px;
-      box-shadow: 0 0 0 5px rgba(45, 212, 191, 0.28), 0 0 18px rgba(45, 212, 191, 0.7);
+      border: 1.5px solid rgba(15, 118, 110, 0.9);
+      border-radius: 6px;
+      box-shadow: 0 0 0 1px rgba(255,255,255,0.55);
       opacity: 0;
       transition: ${reduced ? "none" : "opacity 140ms ease"};
     }
     .ring.visible { opacity: 1; }
     .ripple {
-      width: 28px;
-      height: 28px;
-      margin: -14px 0 0 -14px;
+      width: 16px;
+      height: 16px;
+      margin: -8px 0 0 -8px;
       border-radius: 999px;
-      border: 3px solid #ffffff;
-      box-shadow: 0 0 0 3px #14b8a6, 0 0 18px #2dd4bf;
+      border: 1.5px solid #5eead4;
       opacity: 0;
     }
-    .ripple.play {
-      animation: ${reduced ? "none" : "grok-ripple 520ms ease-out"};
-    }
+    .ripple.play { animation: ${reduced ? "none" : "grok-ripple 380ms ease-out"}; }
     .typing {
       display: none;
-      gap: 5px;
-      padding: 6px 8px;
+      gap: 4px;
+      padding: 4px 6px;
       border-radius: 999px;
-      background: rgba(2, 6, 23, 0.92);
-      border: 2px solid #5eead4;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(94, 234, 212, 0.85);
     }
     .typing.active { display: flex; }
     .typing i {
-      width: 7px;
-      height: 7px;
+      width: 4px;
+      height: 4px;
       border-radius: 999px;
       background: #5eead4;
       animation: ${reduced ? "none" : "grok-type 700ms ease-in-out infinite"};
@@ -288,28 +305,46 @@ function overlayCss(reduced: boolean, size: BotCursorSize): string {
     .typing i:nth-child(2) { animation-delay: 120ms; }
     .typing i:nth-child(3) { animation-delay: 240ms; }
     @keyframes grok-ripple {
-      0% { transform: scale(0.4); opacity: 1; }
-      100% { transform: scale(3.2); opacity: 0; }
+      0% { transform: scale(0.5); opacity: 0.9; }
+      100% { transform: scale(2.1); opacity: 0; }
     }
     @keyframes grok-scan {
-      0% { top: 8%; opacity: 0; }
-      15% { opacity: 1; }
-      100% { top: 88%; opacity: 0; }
+      0% { top: 10%; opacity: 0; }
+      20% { opacity: 0.8; }
+      100% { top: 86%; opacity: 0; }
     }
     @keyframes grok-type {
       0%, 100% { transform: translateY(0); opacity: 0.45; }
-      50% { transform: translateY(-4px); opacity: 1; }
+      50% { transform: translateY(-2px); opacity: 1; }
+    }
+    @keyframes label-shimmer {
+      0%, 100% { border-color: rgba(94, 234, 212, 0.55); }
+      50% { border-color: rgba(94, 234, 212, 1); }
+    }
+    @keyframes starship-settle {
+      0% { transform: rotate(-14deg); }
+      55% { transform: rotate(5deg); }
+      100% { transform: rotate(0deg); }
+    }
+    @keyframes gork-wiggle {
+      0%, 100% { transform: translateX(0); }
+      50% { transform: translateX(1.4px); }
+    }
+    @keyframes gork-blink {
+      0%, 88%, 100% { transform: scaleY(1); }
+      92% { transform: scaleY(0.12); }
     }
   `;
 }
 
-function ensureOverlay(size: BotCursorSize): CursorDom {
+function ensureOverlay(size: BotCursorSize, style: BotCursorStyle): CursorDom {
   const existing = document.getElementById(BOT_CURSOR_HOST_ID);
-  if (existing && currentDom?.host === existing && currentSize === size) {
+  if (existing && currentDom?.host === existing && currentSize === size && currentStyle === style) {
     return currentDom;
   }
   existing?.remove();
   currentSize = size;
+  currentStyle = style;
 
   const host = document.createElement("div");
   host.id = BOT_CURSOR_HOST_ID;
@@ -321,16 +356,14 @@ function ensureOverlay(size: BotCursorSize): CursorDom {
   host.style.setProperty("z-index", "2147483647", "important");
 
   const shadow = host.attachShadow({ mode: "open" });
-  const style = document.createElement("style");
-  style.textContent = overlayCss(prefersReducedMotion(), size);
+  const styleEl = document.createElement("style");
+  styleEl.textContent = overlayCss(prefersReducedMotion(), size);
   const stage = document.createElement("div");
   stage.className = "stage";
 
-  const glow = document.createElement("div");
-  glow.className = "glow";
   const banner = document.createElement("div");
   banner.className = "banner";
-  banner.innerHTML = `${GROK_ICON_SVG}<span class="banner-label">Grok is driving this tab</span>`;
+  banner.innerHTML = `<span class="banner-label">Grok is driving this tab</span>`;
   const scan = document.createElement("div");
   scan.className = "scan";
   const ring = document.createElement("div");
@@ -342,10 +375,11 @@ function ensureOverlay(size: BotCursorSize): CursorDom {
   typing.innerHTML = "<i></i><i></i><i></i>";
   const cursor = document.createElement("div");
   cursor.className = "cursor idle";
-  cursor.innerHTML = `<div class="pointer">${POINTER_SVG}</div><div class="pill">${GROK_ICON_SVG}<span class="label">Reading</span></div>`;
+  cursor.dataset.style = style;
+  cursor.innerHTML = `<div class="pointer">${cursorMarkup(style)}</div><div class="pill"><span class="mark">G</span><span class="label">Reading</span></div>`;
 
-  stage.append(glow, banner, scan, ring, ripple, typing, cursor);
-  shadow.append(style, stage);
+  stage.append(banner, scan, ring, ripple, typing, cursor);
+  shadow.append(styleEl, stage);
   document.documentElement.appendChild(host);
 
   currentDom = {
@@ -353,9 +387,9 @@ function ensureOverlay(size: BotCursorSize): CursorDom {
     stage,
     cursor,
     label: cursor.querySelector(".label") as HTMLElement,
+    pill: cursor.querySelector(".pill") as HTMLElement,
     ring,
     ripple,
-    glow,
     banner,
     scan,
     typing,
@@ -365,7 +399,8 @@ function ensureOverlay(size: BotCursorSize): CursorDom {
 
 function setPoint(dom: CursorDom, point: CursorPoint): void {
   lastPoint = point;
-  dom.cursor.style.transform = `translate3d(${Math.round(point.x)}px, ${Math.round(point.y)}px, 0)`;
+  const hotspot = cursorHotspot(currentStyle, currentSize);
+  dom.cursor.style.transform = `translate3d(${Math.round(point.x - hotspot.x)}px, ${Math.round(point.y - hotspot.y)}px, 0)`;
 }
 
 function highlightTarget(dom: CursorDom, element: Element | null): void {
@@ -374,26 +409,32 @@ function highlightTarget(dom: CursorDom, element: Element | null): void {
     return;
   }
   const rect = element.getBoundingClientRect();
-  dom.ring.style.left = `${rect.left - 6}px`;
-  dom.ring.style.top = `${rect.top - 6}px`;
-  dom.ring.style.width = `${Math.max(rect.width + 12, 16)}px`;
-  dom.ring.style.height = `${Math.max(rect.height + 12, 16)}px`;
+  dom.ring.style.left = `${rect.left - 4}px`;
+  dom.ring.style.top = `${rect.top - 4}px`;
+  dom.ring.style.width = `${Math.max(rect.width + 8, 12)}px`;
+  dom.ring.style.height = `${Math.max(rect.height + 8, 12)}px`;
   dom.ring.classList.add("visible");
 }
 
 function setActiveChrome(dom: CursorDom, label: string, active: boolean): void {
   const bannerLabel = dom.banner.querySelector(".banner-label");
   if (bannerLabel) {
-    bannerLabel.textContent = `Grok is driving this tab · ${label}`;
+    bannerLabel.textContent = active ? `Grok is driving this tab · ${label}` : "Grok is driving this tab";
   }
-  dom.glow.classList.toggle("active", active);
   dom.banner.classList.toggle("active", active);
+  dom.pill.classList.toggle("live", active && (label === "Reading" || label === "Watching"));
+}
+
+function setCursorMood(dom: CursorDom, mood: "reading" | "watching" | "idle"): void {
+  dom.cursor.classList.toggle("reading", mood === "reading");
+  dom.cursor.classList.toggle("watching", mood === "watching");
 }
 
 function enterWatching(dom: CursorDom): void {
   dom.label.textContent = "Watching";
   dom.typing.classList.remove("active");
-  dom.cursor.classList.remove("press");
+  dom.cursor.classList.remove("press", "gliding");
+  setCursorMood(dom, "watching");
   setActiveChrome(dom, "Watching", true);
 }
 
@@ -403,6 +444,7 @@ function scheduleIdle(dom: CursorDom, idleMs: number): void {
   }
   idleTimer = setTimeout(() => {
     dom.cursor.classList.add("idle");
+    dom.cursor.classList.remove("landed", "settle", "reading", "watching");
     dom.ring.classList.remove("visible");
     dom.typing.classList.remove("active");
     setActiveChrome(dom, "", false);
@@ -422,7 +464,8 @@ function startPoint(view: Window = window): CursorPoint {
 
 export async function showBotCursor(options: BotCursorShowOptions): Promise<CursorPoint> {
   const size = normalizeCursorSize(options.size);
-  const dom = ensureOverlay(size);
+  const style = normalizeCursorStyle(options.style);
+  const dom = ensureOverlay(size, style);
   if (idleTimer) {
     clearTimeout(idleTimer);
     idleTimer = undefined;
@@ -434,7 +477,8 @@ export async function showBotCursor(options: BotCursorShowOptions): Promise<Curs
   const reduced = prefersReducedMotion();
 
   dom.label.textContent = options.label;
-  dom.cursor.classList.remove("idle", "press");
+  dom.cursor.classList.remove("idle", "press", "settle", "landed");
+  setCursorMood(dom, options.label === "Reading" ? "reading" : "idle");
   highlightTarget(dom, target);
   setActiveChrome(dom, options.label, true);
   setAttachFrameActive(true);
@@ -448,9 +492,22 @@ export async function showBotCursor(options: BotCursorShowOptions): Promise<Curs
     dom.cursor.style.transition = "";
   }
 
+  dom.cursor.classList.add("gliding");
+  const approach = style === "falcon-booster" && !reduced ? { x: point.x, y: Math.max(12, point.y - 72) } : point;
+  if (style === "falcon-booster" && !reduced) {
+    setPoint(dom, approach);
+    await wait(BOT_CURSOR_GLIDE_MS * 0.55);
+  }
   setPoint(dom, point);
   if (!reduced) {
     await wait(BOT_CURSOR_GLIDE_MS);
+  }
+  dom.cursor.classList.remove("gliding");
+
+  if (style === "starship" && !reduced) {
+    dom.cursor.classList.add("settle");
+    await wait(420);
+    dom.cursor.classList.remove("settle");
   }
 
   if (motion === "scan" && !reduced) {
@@ -470,6 +527,9 @@ export async function showBotCursor(options: BotCursorShowOptions): Promise<Curs
 
   if (options.click || motion === "click") {
     dom.cursor.classList.add("press");
+    if (style === "falcon-booster") {
+      dom.cursor.classList.add("landed");
+    }
     dom.ripple.style.left = `${point.x}px`;
     dom.ripple.style.top = `${point.y}px`;
     dom.ripple.classList.remove("play");
@@ -477,13 +537,13 @@ export async function showBotCursor(options: BotCursorShowOptions): Promise<Curs
     if (!reduced) {
       dom.ripple.classList.add("play");
     }
-    await wait(reduced ? 0 : 180);
+    await wait(reduced ? 0 : 160);
     dom.cursor.classList.remove("press");
   }
 
   if (motion === "type") {
-    dom.typing.style.left = `${point.x + 28}px`;
-    dom.typing.style.top = `${point.y + 28}px`;
+    dom.typing.style.left = `${point.x + 18}px`;
+    dom.typing.style.top = `${point.y + 18}px`;
     await wait(reduced ? 0 : 500);
   }
 

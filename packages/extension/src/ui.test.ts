@@ -17,6 +17,7 @@ function snapshot(overrides: Partial<UiSnapshot["state"]> = {}): UiSnapshot {
       showAttachBorder: true,
       showBotCursor: true,
       botCursorSize: "large",
+      botCursorStyle: "classic-dark",
       botCursorIdleMs: 18000,
       recentAudit: [],
       installState: "not_running",

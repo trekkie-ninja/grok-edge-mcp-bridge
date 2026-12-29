@@ -31,6 +31,13 @@ describe("page snapshot refs", () => {
     const decision = evaluateClickGuardrails({ readOnly: false, noSubmit: true }, info);
     expect(decision.allowed).toBe(false);
   });
+
+  it("matches the first element for a comma-separated selector and names a miss clearly", () => {
+    document.body.innerHTML = `<button id="save">Save</button><a id="home" href="/">Home</a>`;
+    expect(resolveTarget(undefined, "#missing, #save").id).toBe("save");
+    expect(() => resolveTarget(undefined, "#nope, .also-missing")).toThrow("No element matched selector #nope, .also-missing");
+    expect(() => describeClickTarget(null)).toThrow("No element matched the given ref or selector.");
+  });
 });
 
 describe("MV3 reconnect backoff", () => {

@@ -104,6 +104,16 @@ export function collectSnapshot(root: ParentNode = document): PageSnapshot {
   };
 }
 
+export function missingTargetMessage(ref?: string | null, selector?: string | null): string {
+  if (selector) {
+    return `No element matched selector ${selector}`;
+  }
+  if (ref) {
+    return `No element matched ref ${ref}`;
+  }
+  return "No element matched the given ref or selector.";
+}
+
 export function resolveTarget(ref?: string | null, selector?: string | null): Element {
   if (ref) {
     const byRef = document.querySelector(`[data-grok-mcp-ref="${CSS.escape(ref)}"]`);
@@ -112,21 +122,28 @@ export function resolveTarget(ref?: string | null, selector?: string | null): El
     }
   }
   if (selector) {
-    const bySelector = document.querySelector(selector);
-    if (bySelector) {
-      return bySelector;
+    try {
+      const bySelector = document.querySelector(selector);
+      if (bySelector) {
+        return bySelector;
+      }
+    } catch {
+      throw new Error(`Invalid selector ${selector}`);
     }
   }
-  throw new Error("No matching element for the given ref or selector. Take a fresh page snapshot and retry.");
+  throw new Error(missingTargetMessage(ref, selector));
 }
 
-export function describeClickTarget(element: Element): {
+export function describeClickTarget(element: Element | null | undefined): {
   tagName: string;
   type: string;
   insideForm: boolean;
   role: string;
   text: string;
 } {
+  if (!element) {
+    throw new Error("No element matched the given ref or selector.");
+  }
   const tagName = element.tagName.toLowerCase();
   let type = "";
   if (element instanceof HTMLButtonElement || element instanceof HTMLInputElement) {

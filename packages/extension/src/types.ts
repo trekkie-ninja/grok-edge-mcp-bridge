@@ -22,6 +22,7 @@ export interface ExtensionState {
   showAttachBorder: boolean;
   showBotCursor: boolean;
   botCursorSize: "small" | "medium" | "large";
+  botCursorStyle: "classic-dark" | "classic-light" | "minimal-dot" | "starship" | "falcon-booster" | "cybertruck" | "gork";
   botCursorIdleMs: number;
   recentAudit: AuditEntry[];
   installState: BridgeInstallState;
@@ -63,6 +64,10 @@ export type UiRequest =
   | { type: "set_attach_border"; enabled: boolean }
   | { type: "set_bot_cursor"; enabled: boolean }
   | { type: "set_bot_cursor_size"; size: "small" | "medium" | "large" }
+  | {
+      type: "set_bot_cursor_style";
+      style: "classic-dark" | "classic-light" | "minimal-dot" | "starship" | "falcon-booster" | "cybertruck" | "gork";
+    }
   | { type: "set_bot_cursor_idle_ms"; idleMs: number }
   | { type: "reconnect" }
   | { type: "start_bridge" }
