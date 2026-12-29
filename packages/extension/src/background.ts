@@ -40,7 +40,7 @@ const defaultState = (): ExtensionState => ({
   nativeHostInstalled: false,
   mcpUrl: "",
   mcpToken: "",
-  bindMode: "auto",
+  bindMode: "localhost",
   wsPort: WS_DEFAULT_PORT,
   mcpPort: MCP_DEFAULT_PORT,
   mcpHost: "",

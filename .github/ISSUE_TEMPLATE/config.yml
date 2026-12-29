@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report
+    url: https://github.com/trekkie-ninja/grok-edge-mcp-bridge/security/advisories/new
+    about: Report a vulnerability privately.

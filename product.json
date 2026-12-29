@@ -1,0 +1,9 @@
+{
+  "displayName": "Grok Edge MCP Bridge",
+  "publisherName": "trekkie.ninja",
+  "packageName": "grok-edge-mcp-bridge",
+  "unpackedExtensionId": "odhocdnphhjhngkogcpdaengbfhgcemk",
+  "edgeAddonsExtensionId": "",
+  "chromeWebStoreExtensionId": "",
+  "nativeHostName": "ninja.trekkie.grok_edge_mcp"
+}

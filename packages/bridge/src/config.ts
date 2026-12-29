@@ -42,9 +42,9 @@ function normalizeConfig(parsed: Partial<BridgeConfig>): BridgeConfig {
       ? parsed.bindMode
       : parsed.mcpHost
         ? "explicit"
-        : parsed.preferTailscale === false
-          ? "localhost"
-          : "auto";
+        : parsed.preferTailscale === true
+          ? "auto"
+          : "localhost";
   const config: BridgeConfig = {
     extensionToken: parsed.extensionToken,
     mcpToken: parsed.mcpToken,
@@ -86,8 +86,8 @@ export async function loadOrCreateConfig(configDir = getConfigDir()): Promise<Br
     mcpToken: generateBearerToken(),
     wsPort: WS_DEFAULT_PORT,
     mcpPort: MCP_DEFAULT_PORT,
-    preferTailscale: true,
-    bindMode: "auto",
+    preferTailscale: false,
+    bindMode: "localhost",
     createdAt: new Date().toISOString(),
   };
 

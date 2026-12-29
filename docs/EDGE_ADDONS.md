@@ -23,13 +23,15 @@ Do not submit from this repository until the items below are done. This is a pac
 - Privacy policy URL pointing at this repository's security model
 - Support URL: the GitHub repository
 
+The full listing text, permission justifications, and submission steps are in `docs/store/`.
+
 ## Native host after publication
 
 The Microsoft Edge Add-ons store assigns the published extension ID. After the first store listing exists:
 
-1. Add that ID to `allowed_origins` in the native messaging host manifest.
+1. Put that ID in `product.json` and `EDGE_ADDONS_EXTENSION_ID`.
 2. Keep the pinned unpacked ID `odhocdnphhjhngkogcpdaengbfhgcemk` for developer loads.
-3. Re-run the installer so Edge can talk to the helper.
+3. Rebuild and re-run the installer so the native messaging allowlist includes the store ID.
 
 ## What this checklist does not do
 

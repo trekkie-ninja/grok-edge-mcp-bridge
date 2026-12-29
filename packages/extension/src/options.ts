@@ -88,8 +88,8 @@ function render(current: UiSnapshot): void {
   const bindMode = el("select");
   bindMode.id = "bind-mode";
   for (const [value, label] of [
-    ["auto", "Auto (Tailscale if present)"],
-    ["localhost", "Localhost only"],
+    ["localhost", "Local only (default)"],
+    ["auto", "Tailscale / remote (opt-in)"],
     ["explicit", "Specific address"],
   ] as Array<[BindMode, string]>) {
     const option = el("option", "", label);
@@ -109,6 +109,11 @@ function render(current: UiSnapshot): void {
     el("label", "muted", "MCP port"),
     mcpPort,
     el("label", "muted", "MCP bind address"),
+    el(
+      "p",
+      "muted",
+      "Local only keeps MCP on this computer at 127.0.0.1. Turn on Tailscale / remote only if another device on your tailnet should reach the bridge.",
+    ),
     bindMode,
     mcpHost,
     save,
