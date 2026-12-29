@@ -4,6 +4,8 @@ export function sanitizeScriptArgs<T>(value: T): T {
   return sanitizeValue(value) as T;
 }
 
+const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
 function sanitizeValue(value: unknown): unknown {
   if (value === undefined) {
     return null;
@@ -12,11 +14,12 @@ function sanitizeValue(value: unknown): unknown {
     return value.map((entry) => sanitizeValue(entry));
   }
   if (value && typeof value === "object") {
-    const sanitized: Record<string, unknown> = {};
+    const sanitized = Object.create(null) as Record<string, unknown>;
     for (const [key, entry] of Object.entries(value)) {
-      if (entry !== undefined) {
-        sanitized[key] = sanitizeValue(entry);
+      if (UNSAFE_OBJECT_KEYS.has(key) || entry === undefined) {
+        continue;
       }
+      sanitized[key] = sanitizeValue(entry);
     }
     return sanitized;
   }

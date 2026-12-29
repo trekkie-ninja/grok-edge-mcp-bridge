@@ -138,6 +138,13 @@ describe("local bridge", () => {
     return bridge;
   }
 
+  function localhostMcpUrl(port: number): string {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error(`Unexpected MCP port ${port}`);
+    }
+    return `http://127.0.0.1:${port}/mcp`;
+  }
+
   it("binds the extension WebSocket to localhost only and persists tokens", async () => {
     const running = await boot();
     expect(running.wsHost).toBe("127.0.0.1");
@@ -176,7 +183,7 @@ describe("local bridge", () => {
 
   it("rejects MCP requests without the MCP bearer token", async () => {
     const running = await boot();
-    const response = await fetch(`http://127.0.0.1:${running.mcpPort}/mcp`, {
+    const response = await fetch(localhostMcpUrl(running.mcpPort), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
@@ -191,7 +198,7 @@ describe("local bridge", () => {
     await waitFor(() => running.hub.tabs.length === 1);
 
     const client = new Client({ name: "test-client", version: "0.1.0" });
-    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${running.mcpPort}/mcp`), {
+    const transport = new StreamableHTTPClientTransport(new URL(localhostMcpUrl(running.mcpPort)), {
       requestInit: {
         headers: {
           Authorization: `Bearer ${running.config.mcpToken}`,
