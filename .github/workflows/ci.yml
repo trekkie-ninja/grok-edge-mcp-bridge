@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Cache Yarn
+        uses: actions/cache@v4
+        with:
+          path: .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock', '.yarnrc.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+      - run: yarn install --immutable
+      - name: Audit dependencies
+        run: yarn npm audit --all --recursive --severity high
+      - run: yarn lint
+      - run: yarn typecheck
+      - run: yarn build
+      - run: yarn test
+      - name: Confirm unpacked extension artifacts
+        shell: bash
+        run: |
+          test -f packages/extension/dist/manifest.json
+          test -f packages/extension/dist/background.js
+          test -f packages/extension/dist/options.html
+          test -f packages/extension/dist/icons/icon16.png
+          test -f packages/extension/dist/icons/icon32.png
+          test -f packages/extension/dist/icons/icon48.png
+          test -f packages/extension/dist/icons/icon128.png
+          test -f packages/extension/dist/icons/grok-icon.svg
+          test -f packages/bridge/dist/cli.js
+          test -f packages/bridge/dist/bundle/cli.mjs
+          test -f packages/bridge/dist/bundle/native-host.mjs
+          test -f dist/grok-edge-mcp-bridge-extension-0.2.0.zip
+          test -f dist/release/cli.mjs

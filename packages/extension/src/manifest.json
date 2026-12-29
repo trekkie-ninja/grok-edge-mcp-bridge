@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Grok Edge MCP Bridge",
+  "version": "0.2.0",
+  "description": "Attach selected Microsoft Edge tabs to a local MCP bridge so AI assistants can observe or drive only the tabs you opt in.",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtsypNAnpK/jK2PBej1NQWsLWQJitjTOnAJ7uoTVsFKGYZcNV6A6qWlAxMUQRcJiX/udsU6Vz1MM90si55X7H78fh1f3LIpgTUBOXXwt/EBflP64EtsHFrocUTH1/JLqvuYgyev3/V1ChjfJyD36UxRP/jfYMEt3X54VVTWpafz9dEislPMYM9TW8M6Q2sBIZeOF3j6WJ8PLqafHFN+aLFCSC5ipcZhkJpsyXuqUPnucJ8G900IiNoy+FuulKuFNIJouqHfSgnkRgwCA67fNt8Uq0z4SRJUBsF09sKkZpBdOZn9iXDeSfIJfoTPv3a3FiI76IaX6xHHKhYzFshOmgAQIDAQAB",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Grok Edge MCP Bridge",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "permissions": ["tabs", "scripting", "storage", "alarms", "sidePanel", "nativeMessaging"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"]
+}

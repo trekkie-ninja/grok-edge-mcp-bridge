@@ -1,0 +1,39 @@
+{
+  "name": "grok-edge-mcp-bridge",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Microsoft Edge MV3 extension and local Streamable HTTP MCP bridge for per-tab browser automation.",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "yarn@4.19.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "packages/shared",
+    "packages/bridge",
+    "packages/extension"
+  ],
+  "scripts": {
+    "generate:icons": "node scripts/generate-icons.mjs",
+    "build": "yarn generate:icons && yarn workspaces foreach -A --topological-dev run build && node scripts/pack-release.mjs",
+    "pack": "node scripts/pack-release.mjs",
+    "lint": "eslint .",
+    "typecheck": "yarn workspace @grok-edge-mcp/shared run build && yarn workspaces foreach -A --topological-dev run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "node scripts/clean.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.2",
+    "@types/chrome": "^0.1.32",
+    "@types/node": "^22.19.3",
+    "@types/ws": "^8.18.1",
+    "eslint": "^9.39.2",
+    "happy-dom": "21.0.4",
+    "sharp": "^0.35.6",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.50.0",
+    "vitest": "4.1.12"
+  }
+}

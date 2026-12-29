@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Uninstall Grok Edge MCP Bridge
+Comment=Remove the local bridge, autostart service, and native messaging host
+Exec=sh -c 'ROOT="$(dirname "%k")"; if [ -x "$ROOT/dist/release/uninstall.sh" ]; then sh "$ROOT/dist/release/uninstall.sh"; elif [ -f "$ROOT/packages/bridge/dist/cli.js" ]; then node "$ROOT/packages/bridge/dist/cli.js" uninstall; else echo "Build the project first."; fi'
+Terminal=true
+Categories=Network;
