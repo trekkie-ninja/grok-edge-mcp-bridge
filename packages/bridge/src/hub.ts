@@ -7,6 +7,7 @@ import {
   isToolName,
   tokensEqual,
   toolRequiresTab,
+  PRODUCT_VERSION,
   WS_DEFAULT_HOST,
   type AttachedTab,
   type AuditEntry,
@@ -207,7 +208,7 @@ export class ExtensionHub {
     }
 
     this.socket = socket;
-    this.send({ type: "hello_ok", serverVersion: "0.1.0" });
+    this.send({ type: "hello_ok", serverVersion: PRODUCT_VERSION });
     this.send({ type: "request_tabs" });
 
     socket.on("message", (data) => {

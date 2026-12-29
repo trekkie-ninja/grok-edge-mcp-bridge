@@ -2,7 +2,9 @@ import {
   evaluateClickGuardrails,
   evaluateKeyGuardrails,
   evaluateToolGuardrails,
+  MCP_DEFAULT_PORT,
   originFromUrl,
+  PRODUCT_VERSION,
   resolveGuardrails,
   WS_DEFAULT_PORT,
   type AttachedTab,
@@ -10,10 +12,11 @@ import {
   type ExtensionToBridgeMessage,
   type GuardrailState,
 } from "@grok-edge-mcp/shared";
+import { sendNative } from "./native.js";
 import { nextBackoffMs } from "./reconnect.js";
 import { executeTabScript, optionalScriptString } from "./script-args.js";
 import { isScriptableUrl } from "./scriptable-url.js";
-import type { ExtensionState, TabOverride, UiRequest, UiSnapshot, UiTab } from "./types.js";
+import type { BridgeInstallState, ExtensionState, TabOverride, UiRequest, UiSnapshot, UiTab } from "./types.js";
 
 const DEFAULT_WS_URL = `ws://127.0.0.1:${WS_DEFAULT_PORT}`;
 const STORAGE_KEY = "grokEdgeMcpState";
@@ -29,6 +32,14 @@ const defaultState = (): ExtensionState => ({
   showPageIndicator: true,
   showBotCursor: true,
   recentAudit: [],
+  installState: "connecting",
+  nativeHostInstalled: false,
+  mcpUrl: "",
+  mcpToken: "",
+  bindMode: "auto",
+  wsPort: WS_DEFAULT_PORT,
+  mcpPort: MCP_DEFAULT_PORT,
+  mcpHost: "",
 });
 
 let state: ExtensionState = defaultState();
@@ -135,14 +146,14 @@ async function executeScriptSafe(
 
 async function injectHelpers(tabId: number): Promise<void> {
   if (!(await canScriptTab(tabId))) {
-    throw new Error("Browser pages can't be attached");
+    throw new Error("Edge doesn't allow extensions to control this page.");
   }
   const injected = await executeScriptSafe({
     target: { tabId },
     files: ["content.js"],
   });
   if (!injected) {
-    throw new Error("Browser pages can't be attached");
+    throw new Error("Edge doesn't allow extensions to control this page.");
   }
   if (state.showPageIndicator) {
     await executeScriptSafe({
@@ -246,7 +257,7 @@ async function removeCursorsFromAttachedTabs(): Promise<void> {
 
 async function attachTab(tabId: number): Promise<void> {
   if (!(await canScriptTab(tabId))) {
-    throw new Error("Browser pages can't be attached");
+    throw new Error("Edge doesn't allow extensions to control this page.");
   }
   if (!state.attachedTabIds.includes(tabId)) {
     state.attachedTabIds.push(tabId);
@@ -603,13 +614,83 @@ function scheduleReconnect(): void {
   }, delay);
 }
 
+function setInstallState(next: BridgeInstallState, error = ""): void {
+  state.installState = next;
+  if (error) {
+    state.lastError = error;
+  }
+}
+
+async function refreshNativeStatus(): Promise<boolean> {
+  const response = await sendNative({ type: "status" });
+  if (!response.ok) {
+    state.nativeHostInstalled = response.error !== "needs_install";
+    if (response.error === "needs_install") {
+      setInstallState(state.token ? "not_running" : "needs_install", state.token ? "The local bridge is not running." : "");
+      return false;
+    }
+    setInstallState("not_running", response.error ?? "Unable to reach the local bridge helper.");
+    return false;
+  }
+  state.nativeHostInstalled = true;
+  if (response.status) {
+    state.mcpUrl = response.status.mcpUrl;
+    state.wsPort = response.status.wsPort;
+    state.mcpPort = response.status.mcpPort;
+    state.mcpHost = response.status.mcpHost;
+    state.bindMode = response.status.bindMode;
+    state.wsUrl = response.status.wsUrl;
+  }
+  return Boolean(response.status?.running);
+}
+
+async function pairFromNativeHost(): Promise<boolean> {
+  const response = await sendNative({ type: "get_pairing" });
+  if (!response.ok || !response.pairing) {
+    return false;
+  }
+  state.nativeHostInstalled = true;
+  state.token = response.pairing.extensionToken;
+  state.wsUrl = response.pairing.wsUrl;
+  state.mcpUrl = response.pairing.mcpUrl;
+  state.mcpToken = response.pairing.mcpToken;
+  state.wsPort = response.pairing.wsPort;
+  state.mcpPort = response.pairing.mcpPort;
+  state.mcpHost = response.pairing.mcpHost;
+  state.bindMode = response.pairing.bindMode;
+  await saveState();
+  return true;
+}
+
+async function ensureBridgeAndPair(): Promise<void> {
+  setInstallState("connecting");
+  const running = await refreshNativeStatus();
+  if (state.nativeHostInstalled) {
+    if (!running) {
+      await sendNative({ type: "ensure_running" });
+    }
+    await pairFromNativeHost();
+    await refreshNativeStatus();
+  }
+}
+
 async function connect(): Promise<void> {
   if (connecting) {
     return;
   }
   if (!state.token) {
+    await ensureBridgeAndPair();
+  }
+  if (!state.token) {
     state.connected = false;
-    state.lastError = "Paste the extension token from `grok-edge-mcp-bridge token`.";
+    if (!state.nativeHostInstalled) {
+      setInstallState(
+        "needs_install",
+        "Install the local bridge once, then reload this extension. Open Settings for the installer steps.",
+      );
+    } else {
+      setInstallState("needs_pairing", "The extension could not pair with the local bridge.");
+    }
     return;
   }
   connecting = true;
@@ -626,7 +707,8 @@ async function connect(): Promise<void> {
       state.connected = true;
       state.lastError = "";
       reconnectAttempt = 0;
-      send({ type: "hello", token: state.token, extensionVersion: "0.1.0" });
+      setInstallState("connected");
+      send({ type: "hello", token: state.token, extensionVersion: PRODUCT_VERSION });
       void publishTabs();
     });
     ws.addEventListener("message", (event) => {
@@ -646,13 +728,17 @@ async function connect(): Promise<void> {
     });
     ws.addEventListener("close", () => {
       state.connected = false;
+      if (state.installState === "connected") {
+        setInstallState(state.nativeHostInstalled ? "not_running" : "needs_install");
+      }
       if (socket === ws) {
         socket = undefined;
       }
       scheduleReconnect();
     });
     ws.addEventListener("error", () => {
-      state.lastError = "Unable to reach the local bridge on localhost.";
+      state.lastError = "Unable to reach the local bridge on this computer.";
+      setInstallState(state.nativeHostInstalled ? "not_running" : "needs_install", state.lastError);
     });
   } catch (error) {
     state.connected = false;
@@ -736,7 +822,51 @@ export async function handleUi(request: UiRequest): Promise<UiSnapshot> {
       }
       break;
     case "reconnect":
+      await ensureBridgeAndPair();
       await connect();
+      break;
+    case "start_bridge": {
+      const started = await sendNative({ type: "ensure_running" });
+      if (!started.ok) {
+        state.lastError =
+          started.error === "needs_install"
+            ? "Install the local bridge once, then reload this extension."
+            : (started.error ?? "The bridge did not start.");
+        setInstallState(started.error === "needs_install" ? "needs_install" : "not_running", state.lastError);
+      } else {
+        await pairFromNativeHost();
+        await connect();
+      }
+      break;
+    }
+    case "open_options":
+      await chrome.runtime.openOptionsPage();
+      break;
+    case "save_settings": {
+      const saved = await sendNative({
+        type: "update_settings",
+        wsPort: request.wsPort,
+        mcpPort: request.mcpPort,
+        bindMode: request.bindMode,
+        mcpHost: request.mcpHost,
+      });
+      if (!saved.ok) {
+        throw new Error(saved.error ?? "Could not save bridge settings.");
+      }
+      await pairFromNativeHost();
+      await connect();
+      break;
+    }
+    case "rotate_tokens": {
+      const rotated = await sendNative({ type: "rotate_tokens" });
+      if (!rotated.ok) {
+        throw new Error(rotated.error ?? "Could not rotate tokens.");
+      }
+      await pairFromNativeHost();
+      await connect();
+      break;
+    }
+    case "copy_mcp_token":
       break;
   }
   return uiSnapshot();
@@ -795,7 +925,7 @@ chrome.alarms.create("keepalive", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "keepalive") {
     if (!state.connected) {
-      void connect();
+      void ensureBridgeAndPair().then(() => connect());
     } else {
       send({ type: "pong" });
       void publishTabs();
@@ -824,5 +954,6 @@ void loadState().then(async () => {
     }
   }
   await refreshBadges();
+  await ensureBridgeAndPair();
   await connect();
 });

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes are applied to the latest `0.1.x` release line.
+Security fixes are applied to the latest `0.2.x` release line.
 
 ## Security model
 
@@ -12,6 +12,8 @@ Security fixes are applied to the latest `0.1.x` release line.
 - The MCP Streamable HTTP endpoint binds to localhost or a Tailscale `100.64.0.0/10` address, never `0.0.0.0`.
 - Both channels require per-install bearer tokens generated with a CSPRNG on first run.
 - Config files are written with restrictive permissions (`0600` / `0700` on Unix).
+- The Edge native messaging host accepts messages only from the pinned extension ID and is the normal pairing path, so tokens do not need to be copied through a terminal.
+- A user autostart service keeps the bridge running after login; it still binds MCP only to localhost or a Tailscale address.
 - Only tabs the user attaches in the extension are visible to MCP clients.
 - Read-only and no-submit guardrails are enforced in the bridge **and** the extension.
 - The project makes no telemetry or cloud-relay calls.

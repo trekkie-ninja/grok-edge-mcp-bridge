@@ -32,7 +32,7 @@ await esbuild.build({
 });
 
 await esbuild.build({
-  entryPoints: [path.join(src, "popup.ts"), path.join(src, "sidepanel.ts")],
+  entryPoints: [path.join(src, "popup.ts"), path.join(src, "sidepanel.ts"), path.join(src, "options.ts")],
   outdir: dist,
   bundle: true,
   format: "esm",
@@ -41,7 +41,7 @@ await esbuild.build({
   sourcemap: true,
 });
 
-for (const file of ["manifest.json", "popup.html", "sidepanel.html", "ui.css"]) {
+for (const file of ["manifest.json", "popup.html", "sidepanel.html", "options.html", "ui.css"]) {
   await copyFile(path.join(src, file), path.join(dist, file));
 }
 

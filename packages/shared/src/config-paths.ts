@@ -46,3 +46,36 @@ export function getAuditLogPath(options: ConfigPathOptions = {}): string {
 export function getPidFilePath(options: ConfigPathOptions = {}): string {
   return path.join(getConfigDir(options), "bridge.pid");
 }
+
+export function getStatusFilePath(options: ConfigPathOptions = {}): string {
+  return path.join(getConfigDir(options), "status.json");
+}
+
+export function getInstallDir(options: ConfigPathOptions = {}): string {
+  const env = options.env ?? process.env;
+  if (env.GROK_EDGE_MCP_INSTALL && env.GROK_EDGE_MCP_INSTALL.trim() !== "") {
+    return path.resolve(env.GROK_EDGE_MCP_INSTALL);
+  }
+
+  const platform = options.platform ?? process.platform;
+  const homedir = options.homedir ?? os.homedir();
+  const pathApi = platform === "win32" ? path.win32 : path.posix;
+
+  if (platform === "win32") {
+    const localAppData =
+      env.LOCALAPPDATA && env.LOCALAPPDATA.trim() !== ""
+        ? env.LOCALAPPDATA
+        : pathApi.join(homedir, "AppData", "Local");
+    return pathApi.join(localAppData, PRODUCT_NAME);
+  }
+
+  if (platform === "darwin") {
+    return pathApi.join(homedir, "Library", "Application Support", PRODUCT_NAME, "app");
+  }
+
+  const xdgData =
+    env.XDG_DATA_HOME && env.XDG_DATA_HOME.trim() !== ""
+      ? env.XDG_DATA_HOME
+      : pathApi.join(homedir, ".local", "share");
+  return pathApi.join(xdgData, PRODUCT_NAME);
+}

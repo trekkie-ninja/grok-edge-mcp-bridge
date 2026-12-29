@@ -23,6 +23,8 @@ vi.stubGlobal("chrome", {
   runtime: {
     onMessage: { addListener: vi.fn() },
     onInstalled: { addListener: vi.fn() },
+    lastError: undefined,
+    openOptionsPage: vi.fn(async () => undefined),
   },
   tabs: {
     onRemoved: { addListener: vi.fn() },

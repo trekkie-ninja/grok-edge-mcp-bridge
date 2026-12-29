@@ -6,6 +6,7 @@ const roots = [
   "packages/bridge/dist",
   "packages/extension/dist",
   "coverage",
+  "dist",
 ];
 
 for (const rel of roots) {

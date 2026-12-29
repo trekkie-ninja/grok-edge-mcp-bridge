@@ -47,9 +47,14 @@ jobs:
         run: |
           test -f packages/extension/dist/manifest.json
           test -f packages/extension/dist/background.js
+          test -f packages/extension/dist/options.html
           test -f packages/extension/dist/icons/icon16.png
           test -f packages/extension/dist/icons/icon32.png
           test -f packages/extension/dist/icons/icon48.png
           test -f packages/extension/dist/icons/icon128.png
           test -f packages/extension/dist/icons/grok-icon.svg
           test -f packages/bridge/dist/cli.js
+          test -f packages/bridge/dist/bundle/cli.mjs
+          test -f packages/bridge/dist/bundle/native-host.mjs
+          test -f dist/grok-edge-mcp-bridge-extension-0.2.0.zip
+          test -f dist/release/cli.mjs

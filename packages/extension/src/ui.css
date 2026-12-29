@@ -19,6 +19,25 @@ body.popup {
   width: 380px;
 }
 
+body.options {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+body.options #app {
+  padding: 24px;
+}
+
+select {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #334155;
+  background: #0b1220;
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
 #app {
   padding: 12px;
   display: grid;
@@ -69,6 +88,7 @@ h2 {
 
 input[type="password"],
 input[type="text"],
+input[type="number"],
 input:not([type]) {
   width: 100%;
   box-sizing: border-box;
@@ -103,12 +123,20 @@ button:disabled {
   cursor: not-allowed;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .status.ok {
   color: #5eead4;
 }
 
 .status.bad {
   color: #fda4af;
+}
+
+.status.warn {
+  color: #fbbf24;
 }
 
 .tab {

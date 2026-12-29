@@ -5,6 +5,9 @@ coverage/
 .DS_Store
 Thumbs.db
 packages/extension/dist/
+dist/
+install.sh
+uninstall.sh
 .grok-edge-mcp-bridge/
 *.tsbuildinfo
 

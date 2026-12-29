@@ -1,13 +1,13 @@
 {
   "name": "@grok-edge-mcp/bridge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "bin": {
     "grok-edge-mcp-bridge": "./dist/cli.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/bundle.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/cli.js"
   },
@@ -19,6 +19,7 @@
     "zod": "^4.2.1"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.6.0"
+    "@modelcontextprotocol/client": "^2.6.0",
+    "esbuild": "0.25.12"
   }
 }

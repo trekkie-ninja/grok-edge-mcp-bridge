@@ -1,5 +1,9 @@
 import type { AttachedTab, AuditEntry, GuardrailState } from "@grok-edge-mcp/shared";
 
+export type BridgeInstallState = "connected" | "not_running" | "needs_install" | "needs_pairing" | "connecting";
+
+export type BindMode = "auto" | "localhost" | "explicit";
+
 export interface TabOverride {
   readOnly?: boolean;
   noSubmit?: boolean;
@@ -16,6 +20,14 @@ export interface ExtensionState {
   showPageIndicator: boolean;
   showBotCursor: boolean;
   recentAudit: AuditEntry[];
+  installState: BridgeInstallState;
+  nativeHostInstalled: boolean;
+  mcpUrl: string;
+  mcpToken: string;
+  bindMode: BindMode;
+  wsPort: number;
+  mcpPort: number;
+  mcpHost: string;
 }
 
 export interface UiTab {
@@ -44,4 +56,9 @@ export type UiRequest =
   | { type: "set_tab_override"; tabId: number; readOnly?: boolean; noSubmit?: boolean }
   | { type: "set_page_indicator"; enabled: boolean }
   | { type: "set_bot_cursor"; enabled: boolean }
-  | { type: "reconnect" };
+  | { type: "reconnect" }
+  | { type: "start_bridge" }
+  | { type: "open_options" }
+  | { type: "save_settings"; wsPort: number; mcpPort: number; bindMode: BindMode; mcpHost: string }
+  | { type: "rotate_tokens" }
+  | { type: "copy_mcp_token" };

@@ -14,7 +14,7 @@ yarn test
 Use Node.js 20 or newer and Yarn 4 via Corepack. The repo pins Yarn 4.19.0. The workspace has three packages:
 
 - `packages/shared` — protocol types, guardrails, config paths, Tailscale detection
-- `packages/bridge` — localhost WebSocket hub, Streamable HTTP MCP server, CLI
+- `packages/bridge` — localhost WebSocket hub, Streamable HTTP MCP server, installer, native messaging host, CLI
 - `packages/extension` — Edge MV3 extension
 
 ## Pull requests

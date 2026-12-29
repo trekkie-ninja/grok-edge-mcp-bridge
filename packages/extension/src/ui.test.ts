@@ -16,6 +16,14 @@ function snapshot(overrides: Partial<UiSnapshot["state"]> = {}): UiSnapshot {
       showPageIndicator: true,
       showBotCursor: true,
       recentAudit: [],
+      installState: "not_running",
+      nativeHostInstalled: false,
+      mcpUrl: "",
+      mcpToken: "",
+      bindMode: "auto",
+      wsPort: 17373,
+      mcpPort: 17374,
+      mcpHost: "",
       ...overrides,
     },
     tabs: [],
@@ -91,8 +99,9 @@ describe("popup pairing form", () => {
     const root = document.createElement("div");
     document.body.append(root);
     dispose = mountUi(root, { pollMs: 60_000, send });
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => {
+      expect(root.querySelector("#toggle-bot-cursor")).not.toBeNull();
+    });
 
     const toggle = root.querySelector<HTMLInputElement>("#toggle-bot-cursor");
     expect(toggle?.checked).toBe(true);
@@ -132,19 +141,24 @@ describe("popup pairing form", () => {
     const root = document.createElement("div");
     document.body.append(root);
     dispose = mountUi(root, { pollMs: 2000, send });
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => {
+      expect([...root.querySelectorAll("button")].filter((button) => button.textContent === "Attach")).toHaveLength(2);
+    });
 
     const buttons = [...root.querySelectorAll("button")].filter((button) => button.textContent === "Attach");
     expect(buttons).toHaveLength(2);
     expect(buttons[0]?.disabled).toBe(true);
-    expect(root.textContent).toContain("Browser pages can't be attached");
+    expect(root.textContent).toContain("Edge doesn't allow extensions to control this page.");
     expect(buttons[1]?.disabled).toBe(false);
+    expect(root.textContent).toContain("Bridge not running");
+    expect(root.querySelector("#start-bridge")).not.toBeNull();
 
     const attach = buttons[1];
     const cursor = root.querySelector("#toggle-bot-cursor");
     await vi.advanceTimersByTimeAsync(2500);
-    await Promise.resolve();
+    await vi.waitFor(() => {
+      expect([...root.querySelectorAll("button")].filter((button) => button.textContent === "Attach")).toHaveLength(2);
+    });
 
     const buttonsAfterPoll = [...root.querySelectorAll("button")].filter((button) => button.textContent === "Attach");
     expect(buttonsAfterPoll[1]).toBe(attach);

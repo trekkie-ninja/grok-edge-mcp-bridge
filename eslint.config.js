@@ -8,6 +8,8 @@ export default tseslint.config(
       "**/node_modules/**",
       "coverage/**",
       "packages/extension/dist/**",
+      "dist/**",
+      "packages/bridge/dist/**",
     ],
   },
   js.configs.recommended,

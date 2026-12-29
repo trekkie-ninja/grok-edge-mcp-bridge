@@ -1,10 +1,17 @@
 export const PRODUCT_NAME = "grok-edge-mcp-bridge";
-export const PRODUCT_VERSION = "0.1.0";
+export const PRODUCT_DISPLAY_NAME = "Grok Edge MCP Bridge";
+export const PRODUCT_VERSION = "0.2.0";
 
 export const WS_DEFAULT_HOST = "127.0.0.1";
 export const WS_DEFAULT_PORT = 17373;
 export const MCP_DEFAULT_PORT = 17374;
 export const MCP_PATH = "/mcp";
+
+export const NATIVE_HOST_NAME = "ninja.trekkie.grok_edge_mcp";
+export const EXTENSION_ID = "odhocdnphhjhngkogcpdaengbfhgcemk";
+export const SERVICE_NAME = "grok-edge-mcp-bridge";
+export const LAUNCHD_LABEL = "ninja.trekkie.grok-edge-mcp-bridge";
+export const WINDOWS_TASK_NAME = "GrokEdgeMcpBridge";
 
 export const TAILSCALE_CGNAT_START = ipv4ToInt("100.64.0.0");
 export const TAILSCALE_CGNAT_END = ipv4ToInt("100.127.255.255");

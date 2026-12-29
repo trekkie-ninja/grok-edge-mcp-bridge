@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install Grok Edge MCP Bridge
+Comment=One-time install so the Edge extension can start the local bridge automatically
+Exec=sh -c 'ROOT="$(dirname "%k")"; if [ -x "$ROOT/dist/release/install.sh" ]; then sh "$ROOT/dist/release/install.sh"; elif [ -f "$ROOT/packages/bridge/dist/cli.js" ]; then node "$ROOT/packages/bridge/dist/cli.js" install --from "$ROOT"; else echo "Build the project first."; fi'
+Terminal=true
+Categories=Network;

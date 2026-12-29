@@ -6,6 +6,9 @@ export interface MountUiOptions {
   send?: (request: UiRequest) => Promise<UiSnapshot>;
 }
 
+const UI_TIMEOUT_MS = 8000;
+const RESTRICTED_PAGE_REASON = "Edge doesn't allow extensions to control this page.";
+
 async function defaultSend(request: UiRequest): Promise<UiSnapshot> {
   return chrome.runtime.sendMessage(request) as Promise<UiSnapshot>;
 }
@@ -21,8 +24,40 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return node;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("The extension did not respond. Try again.")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}
+
+function statusCopy(snapshot: UiSnapshot): { className: string; text: string } {
+  if (snapshot.state.connected) {
+    return { className: "status ok", text: "Bridge connected" };
+  }
+  if (snapshot.state.installState === "needs_install") {
+    return { className: "status bad", text: "Bridge needs install" };
+  }
+  if (snapshot.state.installState === "connecting") {
+    return { className: "status warn", text: "Connecting to the bridge…" };
+  }
+  if (snapshot.state.installState === "needs_pairing") {
+    return { className: "status bad", text: "Bridge needs pairing" };
+  }
+  return { className: "status bad", text: "Bridge not running" };
+}
+
 export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => void {
-  const send = options.send ?? defaultSend;
+  const sendRaw = options.send ?? defaultSend;
   const pollMs = options.pollMs ?? 2000;
 
   let draftToken: string | undefined;
@@ -32,6 +67,7 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
   let guardsBuilt = false;
   let lastTabsKey = "";
   let lastAuditKey = "";
+  let busy = false;
   let readOnlyInput: HTMLInputElement | undefined;
   let noSubmitInput: HTMLInputElement | undefined;
   let indicatorInput: HTMLInputElement | undefined;
@@ -39,6 +75,15 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
 
   const statusLine = el("div", "status bad", "Bridge disconnected");
   const errorLine = el("p", "muted");
+  const mcpLine = el("p", "muted");
+  const installHelp = el("p", "muted");
+  const startBridge = el("button", "primary", "Start bridge");
+  startBridge.type = "button";
+  startBridge.id = "start-bridge";
+  const openSettings = el("button", "", "Settings");
+  openSettings.type = "button";
+  openSettings.id = "open-settings";
+
   const token = el("input");
   token.type = "password";
   token.id = "pairing-token";
@@ -65,6 +110,8 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
   kill.type = "button";
   const tabs = el("section", "card");
   const audit = el("section", "card");
+
+  const send = async (request: UiRequest): Promise<UiSnapshot> => withTimeout(sendRaw(request), UI_TIMEOUT_MS);
 
   const markPairingDirty = () => {
     pairingDirty = true;
@@ -119,6 +166,22 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
     input.checked = checked;
   };
 
+  const runAction = async (request: UiRequest): Promise<void> => {
+    if (busy) {
+      return;
+    }
+    busy = true;
+    try {
+      const snapshot = await send(request);
+      renderSnapshot(snapshot);
+    } catch (error) {
+      errorLine.hidden = false;
+      errorLine.textContent = error instanceof Error ? error.message : String(error);
+    } finally {
+      busy = false;
+    }
+  };
+
   const ensureGuards = (snapshot: UiSnapshot) => {
     if (!guardsBuilt) {
       guards.replaceChildren(el("h2", "", "Guardrails"));
@@ -133,11 +196,11 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
       noSubmitInput.id = "toggle-global-no-submit";
       noSubmit.append(noSubmitInput, document.createTextNode(" Global no-submit"));
       const applyGuards = () => {
-        void send({
+        void runAction({
           type: "set_global_guards",
           readOnly: Boolean(readOnlyInput?.checked),
           noSubmit: Boolean(noSubmitInput?.checked),
-        }).then(render);
+        });
       };
       readOnlyInput.addEventListener("change", applyGuards);
       noSubmitInput.addEventListener("change", applyGuards);
@@ -147,7 +210,7 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
       indicatorInput.id = "toggle-page-indicator";
       indicator.append(indicatorInput, document.createTextNode(" Show page indicator"));
       indicatorInput.addEventListener("change", () => {
-        void send({ type: "set_page_indicator", enabled: Boolean(indicatorInput?.checked) }).then(render);
+        void runAction({ type: "set_page_indicator", enabled: Boolean(indicatorInput?.checked) });
       });
       const cursor = el("label", "row");
       cursorInput = el("input");
@@ -155,7 +218,7 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
       cursorInput.id = "toggle-bot-cursor";
       cursor.append(cursorInput, document.createTextNode(" Show animated bot cursor"));
       cursorInput.addEventListener("change", () => {
-        void send({ type: "set_bot_cursor", enabled: Boolean(cursorInput?.checked) }).then(render);
+        void runAction({ type: "set_bot_cursor", enabled: Boolean(cursorInput?.checked) });
       });
       guards.append(readOnly, noSubmit, indicator, cursor);
       guardsBuilt = true;
@@ -181,7 +244,7 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
         const detach = el("button", "", "Detach");
         detach.type = "button";
         detach.addEventListener("click", () => {
-          void send({ type: "detach", tabId: tab.tabId }).then(render);
+          void runAction({ type: "detach", tabId: tab.tabId });
         });
         const tabReadOnly = el("label", "row");
         const tabReadOnlyInput = el("input");
@@ -194,12 +257,12 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
         tabNoSubmitInput.checked = tab.noSubmit;
         tabNoSubmit.append(tabNoSubmitInput, document.createTextNode(" No-submit"));
         const applyTab = () => {
-          void send({
+          void runAction({
             type: "set_tab_override",
             tabId: tab.tabId,
             readOnly: tabReadOnlyInput.checked,
             noSubmit: tabNoSubmitInput.checked,
-          }).then(render);
+          });
         };
         tabReadOnlyInput.addEventListener("change", applyTab);
         tabNoSubmitInput.addEventListener("change", applyTab);
@@ -209,14 +272,15 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
         const attach = el("button", "primary", "Attach");
         attach.type = "button";
         attach.disabled = !scriptable;
+        attach.title = scriptable ? "Attach this tab" : RESTRICTED_PAGE_REASON;
         if (scriptable) {
           attach.addEventListener("click", () => {
-            void send({ type: "attach", tabId: tab.tabId }).then(render);
+            void runAction({ type: "attach", tabId: tab.tabId });
           });
         }
         actions.append(attach);
         if (!scriptable) {
-          actions.append(el("div", "muted", "Browser pages can't be attached"));
+          actions.append(el("div", "muted", RESTRICTED_PAGE_REASON));
         }
       }
       row.append(actions);
@@ -242,34 +306,53 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
   };
 
   const renderDynamic = (snapshot: UiSnapshot) => {
-    statusLine.className = snapshot.state.connected ? "status ok" : "status bad";
-    statusLine.textContent = snapshot.state.connected ? "Bridge connected" : "Bridge disconnected";
+    const status = statusCopy(snapshot);
+    statusLine.className = status.className;
+    statusLine.textContent = status.text;
     errorLine.textContent = snapshot.state.lastError;
     errorLine.hidden = snapshot.state.lastError === "";
+    mcpLine.textContent = snapshot.state.mcpUrl ? `MCP URL: ${snapshot.state.mcpUrl}` : "MCP URL appears after the bridge starts.";
+    installHelp.hidden = snapshot.state.installState !== "needs_install";
+    installHelp.textContent =
+      "Double-click Install Grok Edge MCP Bridge once, then reload this extension. After that the bridge starts on its own.";
+    startBridge.hidden = snapshot.state.connected;
+    startBridge.disabled = snapshot.state.installState === "needs_install";
+    pairingForm.hidden = snapshot.state.nativeHostInstalled && snapshot.state.connected;
     ensureGuards(snapshot);
     renderTabs(snapshot);
     renderAudit(snapshot);
   };
 
-  const render = async () => {
-    const snapshot = await send({ type: "get_snapshot" });
-    if (!built) {
-      const header = el("header", "header");
-      const brand = el("div", "brand");
-      const logo = el("img", "brand-icon");
-      logo.src = "icons/grok-icon.svg";
-      logo.alt = "Grok";
-      logo.width = 32;
-      logo.height = 32;
-      brand.append(logo, el("h1", "", "Grok Edge MCP"));
-      header.append(brand, el("p", "muted", "Attach only the tabs an assistant may see."));
-      const status = el("section", "card");
-      status.append(statusLine, errorLine, pairingForm);
-      root.replaceChildren(header, status, guards, kill, tabs, audit);
-      built = true;
-    }
+  const renderSnapshot = (snapshot: UiSnapshot) => {
     syncPairingFields(snapshot);
     renderDynamic(snapshot);
+  };
+
+  const render = async () => {
+    try {
+      const snapshot = await send({ type: "get_snapshot" });
+      if (!built) {
+        const header = el("header", "header");
+        const brand = el("div", "brand");
+        const logo = el("img", "brand-icon");
+        logo.src = "icons/grok-icon.svg";
+        logo.alt = "Grok";
+        logo.width = 32;
+        logo.height = 32;
+        brand.append(logo, el("h1", "", "Grok Edge MCP"));
+        header.append(brand, el("p", "muted", "Attach only the tabs an assistant may see."));
+        const status = el("section", "card");
+        const actions = el("div", "actions");
+        actions.append(startBridge, openSettings);
+        status.append(statusLine, mcpLine, errorLine, installHelp, actions, pairingForm);
+        root.replaceChildren(header, status, guards, kill, tabs, audit);
+        built = true;
+      }
+      renderSnapshot(snapshot);
+    } catch (error) {
+      errorLine.hidden = false;
+      errorLine.textContent = error instanceof Error ? error.message : String(error);
+    }
   };
 
   pairingForm.addEventListener("submit", (event) => {
@@ -278,16 +361,27 @@ export function mountUi(root: HTMLElement, options: MountUiOptions = {}): () => 
     const nextWsUrl = wsUrl.value;
     draftToken = nextToken;
     draftWsUrl = nextWsUrl;
-    void send({ type: "save_pairing", token: nextToken, wsUrl: nextWsUrl }).then((snapshot) => {
-      pairingDirty = false;
-      draftToken = snapshot.state.token;
-      draftWsUrl = snapshot.state.wsUrl;
-      return render();
-    });
+    void send({ type: "save_pairing", token: nextToken, wsUrl: nextWsUrl })
+      .then((snapshot) => {
+        pairingDirty = false;
+        draftToken = snapshot.state.token;
+        draftWsUrl = snapshot.state.wsUrl;
+        renderSnapshot(snapshot);
+      })
+      .catch((error: unknown) => {
+        errorLine.hidden = false;
+        errorLine.textContent = error instanceof Error ? error.message : String(error);
+      });
   });
 
+  startBridge.addEventListener("click", () => {
+    void runAction({ type: "start_bridge" });
+  });
+  openSettings.addEventListener("click", () => {
+    void runAction({ type: "open_options" });
+  });
   kill.addEventListener("click", () => {
-    void send({ type: "detach_all" }).then(render);
+    void runAction({ type: "detach_all" });
   });
 
   void render();

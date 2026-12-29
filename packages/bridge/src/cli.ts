@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 import { getConfigDir, getConfigFilePath, PRODUCT_VERSION } from "@grok-edge-mcp/shared/node";
 import { loadOrCreateConfig } from "./config.js";
+import { ensureBridgeRunning, restartBridge } from "./daemon.js";
+import { isBridgeHealthy } from "./health.js";
+import { installBridge, uninstallBridge } from "./installer.js";
+import { runNativeHost } from "./native-host.js";
+import { getPublicStatus } from "./pairing.js";
 import { startBridge } from "./runtime.js";
 
 interface CliArgs {
@@ -9,10 +14,13 @@ interface CliArgs {
   wsPort?: number;
   mcpPort?: number;
   noTailscale: boolean;
+  fromDir?: string;
+  skipService: boolean;
+  purgeConfig: boolean;
 }
 
 function parseArgs(argv: string[]): CliArgs {
-  const args: CliArgs = { command: "start", noTailscale: false };
+  const args: CliArgs = { command: "start", noTailscale: false, skipService: false, purgeConfig: false };
   const rest = [...argv];
   if (rest[0] && !rest[0].startsWith("-")) {
     args.command = rest.shift() ?? "start";
@@ -30,6 +38,15 @@ function parseArgs(argv: string[]): CliArgs {
       args.mcpPort = Number(rest.shift());
     } else if (flag === "--no-tailscale") {
       args.noTailscale = true;
+    } else if (flag === "--from") {
+      const fromDir = rest.shift();
+      if (fromDir) {
+        args.fromDir = fromDir;
+      }
+    } else if (flag === "--skip-service") {
+      args.skipService = true;
+    } else if (flag === "--purge-config") {
+      args.purgeConfig = true;
     } else if (flag === "--help" || flag === "-h") {
       args.command = "help";
     } else if (flag === "--version" || flag === "-v") {
@@ -43,10 +60,17 @@ function printHelp(): void {
   console.log(`grok-edge-mcp-bridge ${PRODUCT_VERSION}
 
 Usage:
+  grok-edge-mcp-bridge install [--from <dir>]
+  grok-edge-mcp-bridge uninstall [--purge-config]
   grok-edge-mcp-bridge start [--host <ip>] [--ws-port <n>] [--mcp-port <n>] [--no-tailscale]
+  grok-edge-mcp-bridge ensure
+  grok-edge-mcp-bridge restart
+  grok-edge-mcp-bridge status
   grok-edge-mcp-bridge token
   grok-edge-mcp-bridge doctor
+  grok-edge-mcp-bridge native-host
 
+Normal use does not need these commands. Double-click the installer, then use the Edge extension.
 The WebSocket server always binds to 127.0.0.1.
 The MCP Streamable HTTP endpoint binds to a Tailscale 100.64.0.0/10 address when one is present,
 otherwise 127.0.0.1. Pass --host to override, or --no-tailscale to force localhost.
@@ -62,6 +86,57 @@ async function main(): Promise<void> {
   }
   if (args.command === "version") {
     console.log(PRODUCT_VERSION);
+    return;
+  }
+  if (args.command === "native-host") {
+    await runNativeHost();
+    return;
+  }
+
+  if (args.command === "install") {
+    const installOptions: { fromDir?: string; skipService?: boolean } = {};
+    if (args.fromDir) {
+      installOptions.fromDir = args.fromDir;
+    }
+    if (args.skipService) {
+      installOptions.skipService = true;
+    }
+    const result = await installBridge(installOptions);
+    console.log(`Installed ${PRODUCT_VERSION}`);
+    console.log(`App files:  ${result.installDir}`);
+    console.log(`Extension:  ${result.extensionDir}`);
+    console.log(`Autostart:  ${result.service}`);
+    console.log("Load or reload the Edge extension from the Extension folder above.");
+    return;
+  }
+
+  if (args.command === "uninstall") {
+    await uninstallBridge({ purgeConfig: args.purgeConfig });
+    console.log("Uninstalled Grok Edge MCP Bridge.");
+    return;
+  }
+
+  if (args.command === "ensure") {
+    const running = await ensureBridgeRunning();
+    if (!running) {
+      throw new Error("The bridge did not start.");
+    }
+    const status = await getPublicStatus();
+    console.log(`Bridge running at ${status.mcpUrl}`);
+    return;
+  }
+
+  if (args.command === "restart") {
+    const running = await restartBridge();
+    if (!running) {
+      throw new Error("The bridge did not restart.");
+    }
+    return;
+  }
+
+  if (args.command === "status") {
+    const status = await getPublicStatus();
+    console.log(JSON.stringify(status, null, 2));
     return;
   }
 
@@ -87,6 +162,23 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (await isBridgeHealthy()) {
+    const status = await getPublicStatus();
+    console.log(`grok-edge-mcp-bridge ${PRODUCT_VERSION} is already running`);
+    console.log(`MCP:        ${status.mcpUrl}`);
+    // Stay alive so a user service does not treat a duplicate start as a clean exit.
+    await new Promise<void>((resolve) => {
+      const timer = setInterval(() => {
+        void isBridgeHealthy().then((healthy) => {
+          if (!healthy) {
+            clearInterval(timer);
+            resolve();
+          }
+        });
+      }, 2000);
+    });
+  }
+
   const startOptions: {
     host?: string;
     wsPort?: number;
@@ -110,7 +202,7 @@ async function main(): Promise<void> {
   console.log(`Config:     ${bridge.configDir}`);
   console.log(`Extension:  ws://${bridge.wsHost}:${bridge.wsPort}`);
   console.log(`MCP:        http://${bridge.mcpHost}:${bridge.mcpPort}/mcp (${bridge.mcpHostSource})`);
-  console.log(`Pair the Edge extension with the extension token from: grok-edge-mcp-bridge token`);
+  console.log("Pair the Edge extension from the popup. Tokens stay in the local config directory.");
   console.log("MCP clients must send Authorization: Bearer <mcp token>.");
 
   const shutdown = async () => {

@@ -28,6 +28,8 @@ vi.stubGlobal("chrome", {
       }),
     },
     onInstalled: { addListener: vi.fn() },
+    lastError: undefined,
+    openOptionsPage: vi.fn(async () => undefined),
   },
   tabs: {
     onRemoved: { addListener: vi.fn() },
@@ -65,7 +67,7 @@ describe("restricted tab handling", () => {
     const { handleUi, setAttachedTabsForTest } = await import("./background.js");
     setAttachedTabsForTest([]);
 
-    await expect(handleUi({ type: "attach", tabId: 1 })).rejects.toThrow("Browser pages can't be attached");
+    await expect(handleUi({ type: "attach", tabId: 1 })).rejects.toThrow("Edge doesn't allow extensions to control this page.");
     expect(executeScript).not.toHaveBeenCalled();
   });
 
@@ -95,7 +97,7 @@ describe("restricted tab handling", () => {
       expect(keepAlive).toBe(true);
     });
 
-    expect(snapshot.state.lastError).toBe("Browser pages can't be attached");
+    expect(snapshot.state.lastError).toBe("Edge doesn't allow extensions to control this page.");
     expect(snapshot.tabs.some((tab) => tab.tabId === 1 && tab.attached)).toBe(false);
   });
 });

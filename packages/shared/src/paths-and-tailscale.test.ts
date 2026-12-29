@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getConfigDir } from "./config-paths.js";
+import { getConfigDir, getInstallDir } from "./config-paths.js";
 import { detectTailscaleIpv4, isTailscaleIpv4, resolveMcpBindHost } from "./tailscale.js";
 
 describe("cross-platform config paths", () => {
@@ -35,6 +35,30 @@ describe("cross-platform config paths", () => {
 
   it("honors GROK_EDGE_MCP_HOME overrides", () => {
     expect(getConfigDir({ env: { GROK_EDGE_MCP_HOME: "/tmp/custom-bridge" } })).toContain("custom-bridge");
+  });
+
+  it("installs runtime files in a user data directory", () => {
+    expect(
+      getInstallDir({
+        platform: "linux",
+        homedir: "/home/max",
+        env: {},
+      }),
+    ).toBe("/home/max/.local/share/grok-edge-mcp-bridge");
+    expect(
+      getInstallDir({
+        platform: "darwin",
+        homedir: "/Users/max",
+        env: {},
+      }),
+    ).toBe("/Users/max/Library/Application Support/grok-edge-mcp-bridge/app");
+    expect(
+      getInstallDir({
+        platform: "win32",
+        homedir: "C:\\Users\\Max",
+        env: { LOCALAPPDATA: "C:\\Users\\Max\\AppData\\Local" },
+      }),
+    ).toBe("C:\\Users\\Max\\AppData\\Local\\grok-edge-mcp-bridge");
   });
 });
 
