@@ -1,6 +1,6 @@
 export const PRODUCT_NAME = "grok-edge-mcp-bridge";
 export const PRODUCT_DISPLAY_NAME = "Grok Edge MCP Bridge";
-export const PRODUCT_VERSION = "0.2.0";
+export const PRODUCT_VERSION = "0.2.0"; // x-release-please-version
 
 export const WS_DEFAULT_HOST = "127.0.0.1";
 export const WS_DEFAULT_PORT = 17373;

@@ -166,6 +166,20 @@ CI runs the same commands on Ubuntu, macOS, and Windows.
 
 The old foreground command `node packages/bridge/dist/cli.js start` still works for debugging. It is not required for normal use.
 
+## Releases
+
+Releases are automated with [`googleapis/release-please-action`](https://github.com/googleapis/release-please-action). After Conventional Commits land on `main`, the workflow opens or updates a release PR that bumps:
+
+- the root and workspace `package.json` versions
+- `packages/extension/src/manifest.json`
+- `PRODUCT_VERSION` in `packages/shared/src/constants.ts`
+
+Merging that release PR tags the version and publishes a GitHub Release. The same workflow then runs `yarn build` and attaches `dist/grok-edge-mcp-bridge-extension-<version>.zip`.
+
+Enable **Allow GitHub Actions to create and approve pull requests** in the repository or organization Actions settings so the workflow can open the release PR.
+
+Release PRs created with the default `GITHUB_TOKEN` do not trigger CI. To make those PRs run CI, store a GitHub App ID and private key in the optional repository secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`. When both secrets exist, the workflow mints an installation token and uses it for release-please. If either secret is missing, it falls back to `GITHUB_TOKEN`.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
