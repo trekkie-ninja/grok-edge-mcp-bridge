@@ -28,7 +28,9 @@ Use Node.js 20 or newer and Yarn 4 via Corepack. The repo pins Yarn 4.19.0. The 
 
 ## Releases
 
-The Release Please GitHub App opens release PRs from Conventional Commits on `main`. Install the app on the `trekkie-ninja` organization and grant it this repository. No GitHub Actions pull-request setting and no token secret are required.
+`googleapis/release-please-action` opens release PRs from Conventional Commits on `main`. Enable **Allow GitHub Actions to create and approve pull requests** in the repository or organization Actions settings so those PRs can be created.
+
+Release PRs opened with the default `GITHUB_TOKEN` do not start CI. If you want CI on release PRs, add the optional repository secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` for a GitHub App installed on this repository. The workflow uses those secrets when both are present and falls back to `GITHUB_TOKEN` otherwise.
 
 ## Design constraints
 

@@ -168,15 +168,17 @@ The old foreground command `node packages/bridge/dist/cli.js start` still works 
 
 ## Releases
 
-Releases are automated with the [Release Please GitHub App](https://github.com/apps/release-please). Install the app on the `trekkie-ninja` organization and grant it access to this repository. After Conventional Commits land on `main`, the app opens or updates a release PR that bumps:
+Releases are automated with [`googleapis/release-please-action`](https://github.com/googleapis/release-please-action). After Conventional Commits land on `main`, the workflow opens or updates a release PR that bumps:
 
 - the root and workspace `package.json` versions
 - `packages/extension/src/manifest.json`
 - `PRODUCT_VERSION` in `packages/shared/src/constants.ts`
 
-Merging that release PR tags the version and publishes a GitHub Release. A separate workflow then runs `yarn build` and attaches `dist/grok-edge-mcp-bridge-extension-<version>.zip`.
+Merging that release PR tags the version and publishes a GitHub Release. The same workflow then runs `yarn build` and attaches `dist/grok-edge-mcp-bridge-extension-<version>.zip`.
 
-No GitHub Actions setting for creating pull requests is required, and no personal access token or app-token secret is required. The app opens the release PR and creates the release.
+Enable **Allow GitHub Actions to create and approve pull requests** in the repository or organization Actions settings so the workflow can open the release PR.
+
+Release PRs created with the default `GITHUB_TOKEN` do not trigger CI. To make those PRs run CI, store a GitHub App ID and private key in the optional repository secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`. When both secrets exist, the workflow mints an installation token and uses it for release-please. If either secret is missing, it falls back to `GITHUB_TOKEN`.
 
 ## License
 
