@@ -6,17 +6,17 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
-      npm-minor-patch:
-        update-types:
-          - minor
-          - patch
+      npm-all:
+        applies-to: version-updates
+        patterns:
+          - "*"
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
-      actions-minor-patch:
-        update-types:
-          - minor
-          - patch
+      github-actions-all:
+        applies-to: version-updates
+        patterns:
+          - "*"
