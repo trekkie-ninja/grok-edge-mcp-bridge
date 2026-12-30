@@ -2,7 +2,10 @@
   <img src="assets/grok-icon.svg" alt="Grok" width="72" height="72" />
 </p>
 
-# grok-edge-mcp-bridge
+# Grok Edge MCP Bridge
+
+[![CI](https://github.com/trekkie-ninja/grok-edge-mcp-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/trekkie-ninja/grok-edge-mcp-bridge/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Open-source Microsoft Edge (Chromium) Manifest V3 extension paired with a local Streamable HTTP MCP bridge. AI assistants can observe or drive **only the tabs you explicitly attach**, inside your real signed-in Edge profile.
 
@@ -22,7 +25,7 @@ MCP client  --Streamable HTTP + bearer token-->  local bridge  --localhost WebSo
 - **Always-on bridge.** After the one-time installer runs, a user service starts the bridge at login and restarts it after a crash. The Edge extension also talks to a native messaging host, which starts the bridge if it is down and pairs automatically.
 - **Extension ↔ bridge:** WebSocket on `127.0.0.1` only. A per-install cryptographically random token is generated on first run and stored with restrictive file permissions.
 - **MCP client ↔ bridge:** Streamable HTTP at `/mcp`, following the current MCP transport (protocol revision 2026-07-28, with dual-era support for 2025 `initialize` clients). The endpoint is protected with a second per-install bearer token. Remote clients should set `GROK_EDGE_MCP_TOKEN`.
-- **Bind address:** the MCP server auto-detects a Tailscale IPv4 address in `100.64.0.0/10`. If Tailscale is unavailable it binds `127.0.0.1`. Wildcard binds (`0.0.0.0`) are rejected. If Tailscale appears after boot, the bridge rebinds on its own.
+- **Bind address:** new installs bind MCP to `127.0.0.1`. Tailscale is an opt-in setting. If Tailscale mode is enabled, the bridge uses a `100.64.0.0/10` address and rebinds if that address appears later. Wildcard binds (`0.0.0.0`) are rejected.
 
 ## Why this stays up without a terminal
 
@@ -44,7 +47,7 @@ Defaults on first run: **read-only on**, **no-submit on**.
 
 ## One-time install
 
-Requirements: Node.js 20+, Microsoft Edge, and optionally Tailscale. After this install, normal use does not need a terminal.
+Requirements: Node.js 20+ and Microsoft Edge. Tailscale is optional. After this install, normal use does not need a terminal. The public install guide is in [docs/install.html](docs/install.html).
 
 ### Ubuntu / Linux
 
@@ -94,8 +97,8 @@ On Ubuntu, install Edge from Microsoft's Linux packages, then load the unpacked 
 
 The popup shows the live MCP URL. Typical values:
 
-- Tailscale present: `http://100.x.y.z:17374/mcp`
-- Tailscale absent: `http://127.0.0.1:17374/mcp`
+- Default local-only install: `http://127.0.0.1:17374/mcp`
+- After opting in to Tailscale: `http://100.x.y.z:17374/mcp`
 
 Example MCP client entry:
 
@@ -103,7 +106,7 @@ Example MCP client entry:
 {
   "mcpServers": {
     "grok-edge": {
-      "url": "http://100.x.y.z:17374/mcp",
+      "url": "http://127.0.0.1:17374/mcp",
       "headers": {
         "Authorization": "Bearer <mcp token>"
       }
@@ -149,7 +152,7 @@ Browser pages such as `edge://` and `chrome://` cannot be attached. The popup di
 - store/sideload zip: `dist/grok-edge-mcp-bridge-extension-0.2.0.zip`
 - installable release folder: `dist/release`
 
-See [docs/EDGE_ADDONS.md](docs/EDGE_ADDONS.md) for the store-submission checklist. This repository does not submit the extension.
+See [docs/store/EDGE_SUBMISSION.md](docs/store/EDGE_SUBMISSION.md) and [docs/RELEASE.md](docs/RELEASE.md). This repository does not submit the extension or publish a release until a version tag is pushed.
 
 The unpacked extension ID is pinned to `odhocdnphhjhngkogcpdaengbfhgcemk` so the native messaging host can allow it.
 

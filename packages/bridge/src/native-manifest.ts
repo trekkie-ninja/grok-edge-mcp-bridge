@@ -4,12 +4,15 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import {
-  EXTENSION_ID,
+  allowedExtensionIds,
   NATIVE_HOST_NAME,
   PRODUCT_DISPLAY_NAME,
 } from "@grok-edge-mcp/shared/node";
 
-export function nativeHostManifest(hostPath: string, extensionIds: string[] = [EXTENSION_ID]): Record<string, unknown> {
+export function nativeHostManifest(
+  hostPath: string,
+  extensionIds: string[] = allowedExtensionIds(process.env),
+): Record<string, unknown> {
   return {
     name: NATIVE_HOST_NAME,
     description: `${PRODUCT_DISPLAY_NAME} native host`,
@@ -25,6 +28,8 @@ export function linuxNativeMessagingDirs(homedir = os.homedir()): string[] {
     path.join(homedir, ".config", "microsoft-edge-beta", "NativeMessagingHosts"),
     path.join(homedir, ".config", "microsoft-edge-dev", "NativeMessagingHosts"),
     path.join(homedir, ".config", "microsoft-edge-canary", "NativeMessagingHosts"),
+    path.join(homedir, ".config", "google-chrome", "NativeMessagingHosts"),
+    path.join(homedir, ".config", "chromium", "NativeMessagingHosts"),
   ];
 }
 
@@ -35,6 +40,8 @@ export function macNativeMessagingDirs(homedir = os.homedir()): string[] {
     path.join(base, "Microsoft Edge Beta", "NativeMessagingHosts"),
     path.join(base, "Microsoft Edge Dev", "NativeMessagingHosts"),
     path.join(base, "Microsoft Edge Canary", "NativeMessagingHosts"),
+    path.join(base, "Google", "Chrome", "NativeMessagingHosts"),
+    path.join(base, "Chromium", "NativeMessagingHosts"),
   ];
 }
 
@@ -49,20 +56,12 @@ export async function installNativeHostManifest(options: {
   await writeFile(options.manifestCopyPath, body, "utf8");
 
   if (process.platform === "win32") {
-    spawnSync(
-      "reg",
-      [
-        "add",
-        `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
-        "/ve",
-        "/t",
-        "REG_SZ",
-        "/d",
-        options.manifestCopyPath,
-        "/f",
-      ],
-      { encoding: "utf8" },
-    );
+    for (const hive of [
+      `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+      `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+    ]) {
+      spawnSync("reg", ["add", hive, "/ve", "/t", "REG_SZ", "/d", options.manifestCopyPath, "/f"], { encoding: "utf8" });
+    }
     return;
   }
 
@@ -75,11 +74,12 @@ export async function installNativeHostManifest(options: {
 
 export async function uninstallNativeHostManifest(manifestCopyPath: string): Promise<void> {
   if (process.platform === "win32") {
-    spawnSync(
-      "reg",
-      ["delete", `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`, "/f"],
-      { encoding: "utf8" },
-    );
+    for (const hive of [
+      `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+      `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+    ]) {
+      spawnSync("reg", ["delete", hive, "/f"], { encoding: "utf8" });
+    }
   } else {
     const dirs = process.platform === "darwin" ? macNativeMessagingDirs() : linuxNativeMessagingDirs();
     for (const dir of dirs) {

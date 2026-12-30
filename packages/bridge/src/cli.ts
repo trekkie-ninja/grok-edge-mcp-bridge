@@ -14,6 +14,7 @@ interface CliArgs {
   wsPort?: number;
   mcpPort?: number;
   noTailscale: boolean;
+  tailscale: boolean;
   fromDir?: string;
   skipService: boolean;
   purgeConfig: boolean;
@@ -24,6 +25,7 @@ function parseArgs(argv: string[]): CliArgs {
   const args: CliArgs = {
     command: "start",
     noTailscale: false,
+    tailscale: false,
     skipService: false,
     purgeConfig: false,
     managed: process.env.GROK_EDGE_MCP_MANAGED === "1",
@@ -45,6 +47,8 @@ function parseArgs(argv: string[]): CliArgs {
       args.mcpPort = Number(rest.shift());
     } else if (flag === "--no-tailscale") {
       args.noTailscale = true;
+    } else if (flag === "--tailscale") {
+      args.tailscale = true;
     } else if (flag === "--from") {
       const fromDir = rest.shift();
       if (fromDir) {
@@ -81,8 +85,8 @@ Usage:
 
 Normal use does not need these commands. Double-click the installer, then use the Edge extension.
 The WebSocket server always binds to 127.0.0.1.
-The MCP Streamable HTTP endpoint binds to a Tailscale 100.64.0.0/10 address when one is present,
-otherwise 127.0.0.1. Pass --host to override, or --no-tailscale to force localhost.
+The MCP Streamable HTTP endpoint binds to 127.0.0.1 by default.
+Opt in to Tailscale from Settings, or pass --host to override.
 `);
 }
 
@@ -158,7 +162,7 @@ async function main(): Promise<void> {
     console.log(`WebSocket:        ws://127.0.0.1:${config.wsPort}`);
     console.log(`MCP default port: ${config.mcpPort}`);
     if (args.command === "doctor") {
-      const bridge = await startBridge({ preferTailscale: true, wsPort: 0, mcpPort: 0 });
+      const bridge = await startBridge({ wsPort: 0, mcpPort: 0 });
       console.log(`Doctor bind check: MCP ${bridge.mcpHost}:${bridge.mcpPort} (${bridge.mcpHostSource})`);
       await bridge.close();
     }
@@ -186,10 +190,13 @@ async function main(): Promise<void> {
     host?: string;
     wsPort?: number;
     mcpPort?: number;
-    preferTailscale: boolean;
-  } = {
-    preferTailscale: !args.noTailscale,
-  };
+    preferTailscale?: boolean;
+  } = {};
+  if (args.noTailscale) {
+    startOptions.preferTailscale = false;
+  } else if (args.tailscale) {
+    startOptions.preferTailscale = true;
+  }
   if (args.host) {
     startOptions.host = args.host;
   }

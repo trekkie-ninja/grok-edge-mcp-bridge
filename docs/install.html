@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Install · Grok Edge MCP Bridge</title>
+    <link rel="stylesheet" href="site.css" />
+  </head>
+  <body>
+    <main>
+      <p><a href="index.html">Home</a></p>
+      <h1>Install</h1>
+      <p>You need Microsoft Edge and Node.js 20 or newer. Tailscale is not required.</p>
+      <h2>1. Install the local bridge</h2>
+      <ol>
+        <li>Download the installer for your computer from the GitHub Release.</li>
+        <li>Linux: install the <code>.deb</code> or unpack the tarball, then run <code>install.sh</code>.</li>
+        <li>macOS: open the <code>.pkg</code>. If macOS warns that the package is unsigned, that build was made without Apple signing secrets.</li>
+        <li>Windows: run the setup program or unpack the zip and double-click <strong>Install Grok Edge MCP Bridge.bat</strong>.</li>
+      </ol>
+      <h2>2. Add the extension</h2>
+      <ol>
+        <li>Open <code>edge://extensions</code>.</li>
+        <li>If you installed from Edge Add-ons, turn the extension on.</li>
+        <li>If you are using a downloaded zip, turn on Developer mode, choose Load unpacked, and select the <code>extension</code> folder from the release.</li>
+        <li>Pin the extension and open it. It should say the bridge is connected.</li>
+      </ol>
+      <h2>3. Attach a tab</h2>
+      <p>Open the page you want the assistant to use, then choose Attach. Pages such as <code>edge://</code> cannot be attached.</p>
+    </main>
+  </body>
+</html>

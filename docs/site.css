@@ -1,0 +1,14 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", sans-serif;
+  background: #0b1220;
+  color: #e5eefc;
+}
+body { margin: 0; }
+main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+a { color: #5eead4; }
+nav { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0; }
+.eyebrow { color: #93a4bf; text-transform: uppercase; letter-spacing: 0.04em; font-size: 12px; }
+pre, code { background: #132033; border-radius: 6px; }
+pre { padding: 12px; overflow: auto; }
+code { padding: 1px 4px; }

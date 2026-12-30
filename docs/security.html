@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Security · Grok Edge MCP Bridge</title>
+    <link rel="stylesheet" href="site.css" />
+  </head>
+  <body>
+    <main>
+      <p><a href="index.html">Home</a></p>
+      <h1>Security model</h1>
+      <ul>
+        <li>Only tabs you attach are visible to an MCP client.</li>
+        <li>Read-only and no-submit are on by default.</li>
+        <li>The extension talks to the bridge on localhost only.</li>
+        <li>MCP listens on localhost unless you opt in to Tailscale or a specific address.</li>
+        <li>Both connections require tokens created on your computer.</li>
+        <li>The project does not send telemetry.</li>
+      </ul>
+      <p>Treat the MCP token like a password. Use Detach all when you are done.</p>
+    </main>
+  </body>
+</html>

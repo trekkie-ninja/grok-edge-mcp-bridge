@@ -9,7 +9,7 @@ Security fixes are applied to the latest `0.2.x` release line.
 `grok-edge-mcp-bridge` is a **local** control plane for a real Microsoft Edge profile. Treat the pairing tokens like passwords.
 
 - The extension WebSocket listens on `127.0.0.1` only.
-- The MCP Streamable HTTP endpoint binds to localhost or a Tailscale `100.64.0.0/10` address, never `0.0.0.0`.
+- The MCP Streamable HTTP endpoint binds to localhost by default. A Tailscale `100.64.0.0/10` address is used only after the user opts in. Wildcard binds such as `0.0.0.0` are rejected.
 - Both channels require per-install bearer tokens generated with a CSPRNG on first run.
 - Config files are written with restrictive permissions (`0600` / `0700` on Unix).
 - The Edge native messaging host accepts messages only from the pinned extension ID and is the normal pairing path, so tokens do not need to be copied through a terminal.
@@ -37,7 +37,7 @@ We aim to acknowledge a report within 3 business days and to share a remediation
 ## Operator checklist
 
 - Keep the MCP token off shared machines and chat logs.
-- Prefer Tailscale ACLs or localhost-only binds.
+- Leave the default localhost bind in place unless a remote client needs Tailscale, and then restrict that address with Tailscale ACLs.
 - Leave read-only enabled unless you intend an assistant to click or type.
 - Use **Detach all** when a session is finished.
 - Review `audit.log` in the config directory after sensitive browsing.

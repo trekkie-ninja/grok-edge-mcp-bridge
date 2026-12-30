@@ -27,6 +27,19 @@ describe("native host manifest", () => {
     expect(manifest.allowed_origins).toEqual(["chrome-extension://odhocdnphhjhngkogcpdaengbfhgcemk/"]);
     expect(manifest.type).toBe("stdio");
   });
+
+  it("adds configured store extension ids to the native messaging allowlist", () => {
+    const manifest = nativeHostManifest("/opt/native-host", [
+      "odhocdnphhjhngkogcpdaengbfhgcemk",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    ]);
+    expect(manifest.allowed_origins).toEqual([
+      "chrome-extension://odhocdnphhjhngkogcpdaengbfhgcemk/",
+      "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/",
+      "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/",
+    ]);
+  });
 });
 
 describe("autostart units", () => {

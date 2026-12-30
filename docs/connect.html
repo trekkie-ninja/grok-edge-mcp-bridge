@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Connect an MCP client · Grok Edge MCP Bridge</title>
+    <link rel="stylesheet" href="site.css" />
+  </head>
+  <body>
+    <main>
+      <p><a href="index.html">Home</a></p>
+      <h1>Connect an MCP client</h1>
+      <p>Open the extension Settings page and copy the MCP token. The popup shows the MCP URL. On a default install that URL is <code>http://127.0.0.1:17374/mcp</code>.</p>
+      <h2>Grok Bot</h2>
+      <p>Add a Streamable HTTP MCP server with that URL and the header <code>Authorization: Bearer &lt;mcp token&gt;</code>. Keep the client on the same computer unless you have opted in to Tailscale.</p>
+      <h2>Other MCP clients</h2>
+      <pre>{
+  "mcpServers": {
+    "edge": {
+      "url": "http://127.0.0.1:17374/mcp",
+      "headers": {
+        "Authorization": "Bearer &lt;mcp token&gt;"
+      }
+    }
+  }
+}</pre>
+      <h2>Tailscale</h2>
+      <p>In Settings, change the bind address to <strong>Tailscale / remote</strong> only if another device should reach the bridge. Then use the Tailscale URL shown in the popup. Restrict that address with Tailscale ACLs.</p>
+    </main>
+  </body>
+</html>

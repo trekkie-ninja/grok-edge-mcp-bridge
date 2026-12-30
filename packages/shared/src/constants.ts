@@ -1,5 +1,6 @@
 export const PRODUCT_NAME = "grok-edge-mcp-bridge";
 export const PRODUCT_DISPLAY_NAME = "Grok Edge MCP Bridge";
+export const PUBLISHER_NAME = "trekkie.ninja";
 export const PRODUCT_VERSION = "0.2.0";
 
 export const WS_DEFAULT_HOST = "127.0.0.1";
@@ -9,6 +10,26 @@ export const MCP_PATH = "/mcp";
 
 export const NATIVE_HOST_NAME = "ninja.trekkie.grok_edge_mcp";
 export const EXTENSION_ID = "odhocdnphhjhngkogcpdaengbfhgcemk";
+/** Filled in after Edge Add-ons assigns an ID. Leave empty until then. */
+export const EDGE_ADDONS_EXTENSION_ID = "";
+/** Filled in after the Chrome Web Store assigns an ID. Leave empty until then. */
+export const CHROME_WEB_STORE_EXTENSION_ID = "";
+
+export function allowedExtensionIds(env: Record<string, string | undefined> = {}): string[] {
+  const ids = [EXTENSION_ID];
+  for (const value of [
+    EDGE_ADDONS_EXTENSION_ID,
+    CHROME_WEB_STORE_EXTENSION_ID,
+    env.GROK_EDGE_ADDONS_ID,
+    env.GROK_CHROME_STORE_ID,
+  ]) {
+    const id = value?.trim() ?? "";
+    if (id && !ids.includes(id)) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
 export const SERVICE_NAME = "grok-edge-mcp-bridge";
 export const LAUNCHD_LABEL = "ninja.trekkie.grok-edge-mcp-bridge";
 export const WINDOWS_TASK_NAME = "GrokEdgeMcpBridge";

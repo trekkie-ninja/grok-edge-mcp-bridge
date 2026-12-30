@@ -48,7 +48,10 @@ function bindFromConfig(
   if (config.bindMode === "explicit" && config.mcpHost) {
     return { host: config.mcpHost, preferTailscale: false };
   }
-  return { preferTailscale: options.preferTailscale ?? config.preferTailscale };
+  if (options.preferTailscale === true) {
+    return { preferTailscale: true };
+  }
+  return { preferTailscale: config.bindMode === "auto" || config.preferTailscale };
 }
 
 export async function startBridge(options: StartBridgeOptions = {}): Promise<RunningBridge> {
